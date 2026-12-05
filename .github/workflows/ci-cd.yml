@@ -18,11 +18,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - name: Set up uv and Python 3.11
+        uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.11"
-          cache: "pip"
+          enable-cache: true
 
       - name: Set up Java 17 (Required for PySpark)
         uses: actions/setup-java@v4
@@ -31,17 +31,13 @@ jobs:
           java-version: "17"
 
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest pytest-cov ruff
+        run: uv sync --locked
 
       - name: Lint with Ruff
-        run: ruff check .
+        run: uv run ruff check .
 
       - name: Run Pytest with Coverage
-        run: |
-          pytest --cov=src --cov-report=xml
+        run: uv run pytest --cov=src --cov-report=xml
 
       - name: Upload Coverage to Codacy
         if: always()
