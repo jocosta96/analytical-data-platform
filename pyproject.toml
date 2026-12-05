@@ -13,7 +13,7 @@ dependencies = [
     "apache-airflow-providers-openlineage>=2.21.1",
     "delta-spark==3.3.3",
     "py4j==0.10.9.7",
-    "pyspark==3.5.6",
+    "pyspark==3.5.8",
 ]
 
 [project.scripts]
