@@ -2,12 +2,6 @@ version = 1
 revision = 5
 requires-python = "==3.11.*"
 
-[manifest]
-excludes = [
-    "pyspark-client",
-    "pyspark-connect",
-]
-
 [[package]]
 name = "a2wsgi"
 version = "1.10.11"
@@ -55,10 +49,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "apache-airflow" },
-    { name = "apache-airflow-providers-apache-spark" },
     { name = "apache-airflow-providers-openlineage" },
-    { name = "delta-spark" },
-    { name = "pyspark" },
     { name = "sentence-transformers" },
 ]
 
@@ -72,10 +63,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "apache-airflow", specifier = "==3.4.0" },
-    { name = "apache-airflow-providers-apache-spark", specifier = "==6.3.5" },
     { name = "apache-airflow-providers-openlineage", specifier = "==2.21.1" },
-    { name = "delta-spark", specifier = "==4.0.*" },
-    { name = "pyspark", specifier = "==4.0.*" },
     { name = "sentence-transformers" },
 ]
 
@@ -204,22 +192,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a0/e7/920d67ae32a7b2cb45786c3ab7c11c431eb5be53813e10aeecbe9c357da5/apache_airflow_core-3.4.0.tar.gz", hash = "sha256:2779881392fb4915b370f58a003d4375e92acbeb0167b0ef8208869e7e255ec4", size = 10583463, upload-time = "2026-11-06T11:54:19.207Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/79/1a/4bd900a65ae6d3808cbd6454dc353f00ccb00b86fcdd32b1c320c1311ed6/apache_airflow_core-3.4.0-py3-none-any.whl", hash = "sha256:f04800503c650a63c2f0ab84c7bc68658f2ca4a4fa2838c14f7cba6c9a94a241", size = 9788318, upload-time = "2026-11-06T11:54:15.262Z" },
-]
-
-[[package]]
-name = "apache-airflow-providers-apache-spark"
-version = "6.3.5"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "apache-airflow" },
-    { name = "apache-airflow-providers-common-compat" },
-    { name = "grpcio-status" },
-    { name = "requests" },
-    { name = "tenacity" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/de/c8/bc725f1f2da921be8e7461565d3329894491feb4959ba83c67f6fcc1cd8e/apache_airflow_providers_apache_spark-6.3.5.tar.gz", hash = "sha256:3d5b7eec8b23be698bc7952ef0c30cffdd2f75f874e370e2ac774ce501d0c43e", size = 166378, upload-time = "2026-11-23T19:16:42.651Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/68/d1/e098e5f8039ae9f2dfd85ecb172f9617bd1c6419ca904d4750ad664ae383/apache_airflow_providers_apache_spark-6.3.5-py3-none-any.whl", hash = "sha256:5bb0aefeb56274be6a26a6d11fa99bed1effded0437e4fb3e751e6e7ab1390f9", size = 63280, upload-time = "2026-11-23T19:16:14.304Z" },
 ]
 
 [[package]]
@@ -719,19 +691,6 @@ nvtx = [
 ]
 
 [[package]]
-name = "delta-spark"
-version = "4.0.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "importlib-metadata" },
-    { name = "pyspark" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/8f/4d/9670c5b109fb1c7a84814525cb116203cc36a6112eca546785d617f41a08/delta_spark-4.0.1.tar.gz", hash = "sha256:066512d723f615c9a900e1aa4d83bbc7d0f27a1703e1d5dc52606ea51b8733cc", size = 35521, upload-time = "2026-01-10T02:40:50.315Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/13/22/a3716bc5ea86786be5f0afd09f62b20e6a111fa2d78868e930b19367a88c/delta_spark-4.0.1-py3-none-any.whl", hash = "sha256:ae0707eda68f05c6ec20b841c8966bb1201d1a5f124d9e94e8c2232162139be8", size = 43002, upload-time = "2026-01-10T02:40:49.047Z" },
-]
-
-[[package]]
 name = "deprecated"
 version = "1.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -907,20 +866,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/69/35/dd8a06402205417ab59c8eb49a9ff36ce081629d009778b4ef0ab38f436e/grpcio-1.86.0-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:fb281b74217d180c67ae8a074520d31be3144f0182c3c65ae44ab6bc9e80cbae", size = 8329839, upload-time = "2026-11-30T12:19:03.277Z" },
     { url = "https://files.pythonhosted.org/packages/2b/bf/4e27f5e55d7c3de1059b52797397971840f51b68dac24ee454c85fa4e8b6/grpcio-1.86.0-cp311-cp311-win32.whl", hash = "sha256:880c388602a5f6589728bb9ece688114b1f2db22fce8f0325c278f68997af2c8", size = 4562625, upload-time = "2026-11-30T12:19:06.373Z" },
     { url = "https://files.pythonhosted.org/packages/9a/2d/61c9046e5450205c187de5c97f77feba44f44d1b2dd179e632618a599c73/grpcio-1.86.0-cp311-cp311-win_amd64.whl", hash = "sha256:542d4c139283b6789041d49017560e7f912f89c0d065f44925a810b4287ea6ac", size = 5372257, upload-time = "2026-11-30T12:19:09.092Z" },
-]
-
-[[package]]
-name = "grpcio-status"
-version = "1.86.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "googleapis-common-protos" },
-    { name = "grpcio" },
-    { name = "protobuf" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/40/cd/82e028799f8e0b2ed686b164780cdbb65aab9669e2143e694db0a4b5180e/grpcio_status-1.86.0.tar.gz", hash = "sha256:a7d261bb492c9a27ba6b9e2eacaade019e7420b16c4bf8bf26ad1235e786bc60", size = 14501, upload-time = "2026-11-30T12:24:59.422Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/0f/1b/5423b0ce40dc361c68401332755ddbc1e13bf67d8a6ec2a9a65b59a7041c/grpcio_status-1.86.0-py3-none-any.whl", hash = "sha256:e3610b6908dd5e691dd1fc208124974d584be573db427fb59f374954289c10ef", size = 15376, upload-time = "2026-11-30T12:24:45.987Z" },
 ]
 
 [[package]]
@@ -1863,15 +1808,6 @@ wheels = [
 ]
 
 [[package]]
-name = "py4j"
-version = "0.10.9.9"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/38/31/0b210511177070c8d5d3059556194352e5753602fa64b85b7ab81ec1a009/py4j-0.10.9.9.tar.gz", hash = "sha256:f694cad19efa5bd1dee4f3e5270eb406613c974394035e5bfc4ec1aba870b879", size = 761089, upload-time = "2025-01-15T03:53:18.624Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/bd/db/ea0203e495be491c85af87b66e37acfd3bf756fd985f87e46fc5e3bf022c/py4j-0.10.9.9-py2.py3-none-any.whl", hash = "sha256:c7c26e4158defb37b0bb124933163641a2ff6e3a3913f7811b0ddbe07ed61533", size = 203008, upload-time = "2025-01-15T03:53:15.648Z" },
-]
-
-[[package]]
 name = "pycparser"
 version = "3.12"
 source = { registry = "https://pypi.org/simple" }
@@ -1987,15 +1923,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/43/ea/5194e52748b0da83d
 wheels = [
     { url = "https://files.pythonhosted.org/packages/50/ca/44de4e75f8aadc457f0634be3b542815078ded46dca30efb960edeecad6e/pyjwt-2.15.1-py3-none-any.whl", hash = "sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193", size = 33860, upload-time = "2026-09-28T18:40:41.429Z" },
 ]
-
-[[package]]
-name = "pyspark"
-version = "4.0.5"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "py4j" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/3e/ee/2377eee07ee94739e953231558040a5ee671092780a3eed0a9e175f059e7/pyspark-4.0.5.tar.gz", hash = "sha256:a0d44b0e7faf0458ad83b7aa664e7ed8b96beed8a55d66ce3b0dfac2309dfca6", size = 434376598, upload-time = "2026-10-27T18:39:58.059Z" }
 
 [[package]]
 name = "pytest"

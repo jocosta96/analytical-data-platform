@@ -1,10 +1,5 @@
 # ============================================================
-# Stage 1: Java 17 Runtime
-# ============================================================
-FROM eclipse-temurin:17-jre AS java
-
-# ============================================================
-# Stage 2: uv Dependency Builder
+# Stage 1: uv Dependency Builder
 # ============================================================
 FROM python:3.11-slim-bookworm AS builder
 
@@ -29,35 +24,26 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev
 
 # ============================================================
-# Stage 3: Final Airflow Runtime Image
+# Stage 2: Final Airflow Runtime Image
 # ============================================================
 FROM apache/airflow:3.4.0-python3.11
 
-ENV JAVA_HOME=/opt/java/openjdk \
-    AIRFLOW_HOME=/opt/airflow \
+ENV AIRFLOW_HOME=/opt/airflow \
     VIRTUAL_ENV=/opt/venv \
-    PATH="/opt/venv/bin:/opt/java/openjdk/bin:${PATH}" \
-    PYSPARK_PYTHON=/opt/venv/bin/python \
-    PYSPARK_DRIVER_PYTHON=/opt/venv/bin/python \
+    PATH="/opt/venv/bin:${PATH}" \
     PYTHONNOUSERSITE=1 \
-    PYTHONPATH="" \
-    SPARK_HOME=""
-
+    PYTHONPATH=""
 
 USER root
 
-# Copy Java 17 runtime
-COPY --from=java /opt/java/openjdk /opt/java/openjdk
-
-# Install system utilities required by Spark
+# Install minimal system utilities (curl for healthchecks/API calls)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         curl \
-        procps \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy the uv-built virtual environment and your project code
+# Copy the uv-built virtual environment and your DAGs
 COPY --from=builder --chown=airflow:0 /opt/venv /opt/venv
 COPY --chown=airflow:0 dags/ ${AIRFLOW_HOME}/dags/
 
@@ -66,8 +52,5 @@ USER airflow
 # ============================================================
 # Runtime validation
 # ============================================================
-RUN java -version \
-    && python -c "import pyspark; assert pyspark.__version__.startswith('4.0'); print('PySpark:', pyspark.__version__)" \
-    && python -c "from pyspark.sql import SparkSession; print('Spark imports: OK')" \
-    && python -c "import delta; from delta.tables import DeltaTable; print('Delta Lake imports: OK')" \
-    && python -c "from importlib.metadata import version; assert version('delta-spark').startswith('4.0'); print('Delta:', version('delta-spark'))"
+RUN python -c "import airflow; print('Airflow:', airflow.__version__)" \
+    && python -c "import airflow.providers.openlineage; print('OpenLineage provider: OK')"
