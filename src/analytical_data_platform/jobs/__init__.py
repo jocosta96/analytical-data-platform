@@ -5,8 +5,17 @@ from analytical_data_platform.jobs.bronze_companies import run_bronze_companies_
 from analytical_data_platform.jobs.bronze_conversion_rates import (
     run_bronze_conversion_rates_ingest,
 )
+from analytical_data_platform.jobs.gold_ai_articles import run_gold_ai_articles
+from analytical_data_platform.jobs.gold_arr_observations import (
+    run_gold_arr_observations,
+)
+from analytical_data_platform.jobs.gold_articles import run_gold_articles
+from analytical_data_platform.jobs.gold_companies import run_gold_companies
+from analytical_data_platform.jobs.gold_embeddings import run_gold_embeddings
 from analytical_data_platform.jobs.partitions import (
     bronze_run_paths,
+    gold_export,
+    gold_warehouse,
     logical_date_from_ds,
     silver_database,
 )
@@ -23,10 +32,17 @@ __all__ = [
     "ArticleSilverJob",
     "CompanySilverJob",
     "bronze_run_paths",
+    "gold_export",
+    "gold_warehouse",
     "logical_date_from_ds",
     "run_bronze_articles_ingest",
     "run_bronze_companies_ingest",
     "run_bronze_conversion_rates_ingest",
+    "run_gold_ai_articles",
+    "run_gold_arr_observations",
+    "run_gold_articles",
+    "run_gold_companies",
+    "run_gold_embeddings",
     "run_silver_articles",
     "run_silver_companies",
     "silver_database",

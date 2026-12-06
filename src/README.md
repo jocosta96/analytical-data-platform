@@ -58,3 +58,19 @@ Leave off `--show-frames` for a regular load. The command prints paths and count
 Blocks call ordinary functions for revenue, publication dates, categories, company matching, company age, and company size. Pandas stays inside the engine.
 
 Slash dates are read day first, so `04/05/2024` is 4 May 2024. Silver articles do not store year, quarter, or month. Missing, undisclosed, and invalid revenue stay null. `is_ai_related` on a silver article follows the article category. The matched company industry is applied by the star schema.
+
+## Gold warehouse
+
+Each gold job writes one dataset into `data/30_gold/warehouse.duckdb` and a CSV under `data/30_gold/exports/`. The technical guide shows `data/gold/`; the live tree uses numbered folders, so gold continues `10_bronze` and `20_silver`. Callers receive paths, counts, and checksums.
+
+`dim_company` is one row per silver company. `dim_article` is one row per silver article, including invalid ARR, with the company match, age, and size. `fact_arr_observation` keeps one row per valid ARR. `latest_company_arr` and `quarterly_company_arr` pick the latest observation date, not the maximum or the sum. `article_embeddings` stores one `FLOAT[384]` vector per article and model version and skips regeneration when the title, summary, and model version are unchanged. `ai_articles_enriched.csv` is a separate export: category or industry is `AI_ML`, the publication date is in 2022–2024, and ARR is valid and greater than 50 million USD.
+
+The company dimension is the last task in `yipitdata_companies`. The other datasets have their own DAGs and run in order: article dimension, ARR observations, embeddings, then the AI export. Those DAGs are scheduled on the previous dataset's asset so two tasks do not write the warehouse file together.
+
+```bash
+uv run python -m analytical_data_platform.jobs.gold_companies --date 2026-12-05
+uv run python -m analytical_data_platform.jobs.gold_articles --date 2026-12-05
+uv run python -m analytical_data_platform.jobs.gold_arr_observations --date 2026-12-05
+uv run python -m analytical_data_platform.jobs.gold_embeddings --date 2026-12-05
+uv run python -m analytical_data_platform.jobs.gold_ai_articles --date 2026-12-05
+```

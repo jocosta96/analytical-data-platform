@@ -293,7 +293,7 @@ data/
 ├── 20_silver/
 │   └── silver.duckdb
 │
-└── gold/
+└── 30_gold/
     ├── warehouse.duckdb
     └── exports/
 ```

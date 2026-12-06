@@ -155,9 +155,7 @@ def _article_stats(
         database_path=request.database_path,
         articles_checksum=articles_checksum,
         articles_bronze_checksum=_sha256(request.articles_bronze_path),
-        conversion_rates_bronze_checksum=_sha256(
-            request.conversion_rates_bronze_path
-        ),
+        conversion_rates_bronze_checksum=_sha256(request.conversion_rates_bronze_path),
         transformed_at=transformed_at,
         article_count=len(articles),
         valid_revenue_count=_status_count(articles, "revenue_parse_status", "VALID"),

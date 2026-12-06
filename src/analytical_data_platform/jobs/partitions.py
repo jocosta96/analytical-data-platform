@@ -74,3 +74,13 @@ def bronze_run_paths(data_root: Path, execution_date: date) -> BronzeRunPaths:
 def silver_database(data_root: Path) -> Path:
     """DuckDB file that holds every silver table."""
     return data_root / "20_silver" / "silver.duckdb"
+
+
+def gold_warehouse(data_root: Path) -> Path:
+    """DuckDB file that holds the modeled warehouse tables."""
+    return data_root / "30_gold" / "warehouse.duckdb"
+
+
+def gold_export(data_root: Path, file_name: str) -> Path:
+    """One CSV export under the gold export folder."""
+    return data_root / "30_gold" / "exports" / file_name

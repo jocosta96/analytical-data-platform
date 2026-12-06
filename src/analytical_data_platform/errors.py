@@ -17,3 +17,12 @@ class SilverInputError(Exception):
         self.source_path = source_path
         self.message = message
         super().__init__(f"{source_path}: {message}")
+
+
+class GoldInputError(Exception):
+    """Raised when a silver or warehouse input cannot be loaded."""
+
+    def __init__(self, source_path: str, message: str) -> None:
+        self.source_path = source_path
+        self.message = message
+        super().__init__(f"{source_path}: {message}")
