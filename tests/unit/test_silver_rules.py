@@ -147,11 +147,12 @@ def test_tied_fuzzy_candidates_stay_ambiguous() -> None:
 def test_company_size_bands_cover_the_requirement_ranges() -> None:
     small, medium, large = COMPANY_SIZE_BANDS
     assert small.company_size_category == "Small"
+    assert small.min_employees == 0
     assert small.max_employees == 9_999
     assert medium.min_employees == 10_000
     assert medium.max_employees == 30_000
     assert large.min_employees == 30_001
-    assert large.max_employees is None
+    assert large.max_employees == 999_999_999  # closed-interval sentinel, not a cap
 
 
 def test_company_age_and_size() -> None:
@@ -163,6 +164,8 @@ def test_company_age_and_size() -> None:
     assert company_size(10_000) == "Medium"
     assert company_size(30_000) == "Medium"
     assert company_size(30_001) == "Large"
+    assert company_size(999_999_999) == "Large"
+    assert company_size(1_000_000_000) is None
 
 
 def test_ai_related_needs_only_one_condition() -> None:

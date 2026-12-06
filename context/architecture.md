@@ -286,7 +286,7 @@ AI / ML
 
 The star schema joins bronze articles to bronze companies. That join resolves the company name, records the match, and copies industry, founding year, headquarters, employee count, public status, and ticker onto the article. It also calculates company age and size. Silver does not run this join. Silver articles keep the original `company_name`. Silver companies standardize the company dataset on its own, including `company_size_category` from `employee_count`.
 
-Size bands live in `rules/enrichment.py` as `COMPANY_SIZE_BANDS` with `min_employees`, `max_employees`, and `company_size_category`. The star schema reuses the same `company_size()` helper when it joins articles to companies.
+Size bands live in `rules/enrichment.py` as `COMPANY_SIZE_BANDS` with inclusive `min_employees` and `max_employees` on each row (Small from 0, Medium `10,000–30,000`, Large `30,001` through `LARGE_BAND_UPPER`). Counts above that sentinel are implausible and leave `company_size_category` null. The star schema reuses the same `company_size()` helper when it joins articles to companies.
 
 Silver is one DuckDB database, `data/20_silver/silver.duckdb`. Article rows live in `articles`. Company rows live in `companies`. A rerun upserts by `article_id` or `company_id`, so the file holds every execution date without a second copy of the same key. Query `SELECT * FROM articles` to read the whole article dataset. The article job and the company job must not write this file at the same time.
 

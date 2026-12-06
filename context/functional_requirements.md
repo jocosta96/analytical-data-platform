@@ -224,7 +224,7 @@ If the founding year is unavailable or the article predates the founding year, c
 | 10,000–30,000 | Medium |
 | > 30,000 | Large |
 
-Missing employee counts must produce a NULL classification.
+Missing employee counts must produce a NULL classification. `COMPANY_SIZE_BANDS` uses inclusive `min_employees` and `max_employees` on every row. Counts above the Large row’s upper sentinel are treated as data errors and also produce NULL.
 
 Companies silver stores `company_size_category` on each company row using the same bands.
 

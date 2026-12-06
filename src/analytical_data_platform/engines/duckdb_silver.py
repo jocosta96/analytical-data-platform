@@ -178,7 +178,7 @@ def _ensure_table(
         f"CREATE TABLE IF NOT EXISTS {safe_table} "
         f"({columns}, PRIMARY KEY ({safe_key}))"
     )
-    connection.execute(statement)  # nosec B608 # noqa: S608 # nosemgrep
+    connection.execute(statement)  # nosec B608 # nosemgrep
 
 
 def _drop_table(table: str) -> str:
