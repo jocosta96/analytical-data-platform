@@ -1,0 +1,25 @@
+---
+description: Apache Airflow DAG development and orchestration conventions.
+globs: "dags/**/*.py"
+alwaysApply: false
+---
+
+# Airflow Standards
+
+- Use Airflow 3.4.0 conventions.
+- DAGs must orchestrate application use cases.
+- Never implement business logic directly inside DAG definitions.
+- Keep DAG files lightweight.
+- Use TaskGroups to organize logical stages.
+- Define explicit task dependencies.
+- Use XCom only for small metadata and references.
+- Never transfer large DataFrames through XCom.
+- Tasks must be safe to retry.
+- Ensure processing operations are idempotent.
+- Configure execution timeouts and retry policies appropriately.
+- Avoid concurrent writes to the same DuckDB database file.
+- Keep Airflow-specific dependencies outside the domain layer.
+
+OpenLineage integration must remain enabled.
+
+TaskFlow tasks may declare `ds`, `run_id`, and other context keys as function parameters. Airflow supplies them at runtime. Calling `my_task()` inside the DAG with no arguments is correct. PyLint reports `no-value-for-parameter` on that call; suppress it on the wiring line only.

@@ -149,201 +149,53 @@ The architecture must support:
          DOCKER BUILD
 ```
 
-# 3. Hexagonal Architecture and Data Platform Core Library
+# 3. Job Contracts
 
 ## 3.1 Architectural Objective
 
-The solution introduces a reusable Data Platform Core Library based on Hexagonal Architecture (Ports and Adapters).
+Pipeline steps are jobs with a stable contract. An engine reads inputs, writes outputs, and returns stats. Callers, including Airflow, receive paths, counts, checksums, and failure counts. They do not receive rows or DataFrames.
 
-The primary objective is to decouple business logic and pipeline orchestration from specific data processing engines, storage technologies, and analytical databases.
+Pandas is the current engine. A later engine implements the same job. It does not introduce a new container of rows.
 
-This enables future technology migrations without requiring substantial changes to business rules or application workflows.
+Business rules such as revenue parsing, date parsing, and company matching stay ordinary functions on single values. The configured engine calls those functions. They are not part of bronze ingestion.
 
-Examples of supported migration scenarios:
+## 3.2 Ingest contract
 
-- Pandas to Apache Spark.
-- DuckDB to Delta Lake.
-- Local filesystem to Amazon S3.
-- Local vector storage to a dedicated vector database.
-- OpenLineage to another lineage implementation, if required.
+`BronzeIngest.ingest` reads one source file and writes bronze Parquet.
 
-The architecture follows dependency inversion: application and domain logic depend on interfaces, while technology-specific implementations are provided through adapters.
+The request carries the source path, dataset name, bronze path, reject path, and batch id.
 
-## 3.2 Architectural Layers
+The result carries:
 
-| Layer | Responsibility |
-|---|---|
-| Domain | Business entities, value objects, validation rules, and domain services |
-| Application | Pipeline use cases and application workflows |
-| Ports | Contracts defining required processing, storage, repository, and lineage capabilities |
-| Adapters | Concrete implementations of the ports using specific technologies |
-| Infrastructure | Runtime configuration, dependency injection, orchestration, and external integrations |
+- batch id
+- source path and SHA-256 checksum
+- ingestion timestamp
+- bronze path
+- reject path when malformed records were written, otherwise none
+- record count and reject count
 
-### Domain Layer
+`IngestSources` creates one batch id and calls the engine for the article CSV and the company JSON.
 
-Contains technology-independent business logic.
+A file that does not match its structural contract raises `SourceStructureError` and does not write that file's Parquet. A malformed record is written to the reject Parquet. Valid rows are still written to bronze.
 
-Examples:
+## 3.3 Later jobs
 
-- Revenue parsing.
-- Currency conversion.
-- Company resolution.
-- Category normalization.
-- ARR calculation rules.
-- Article validation.
-- Company size classification.
+Jobs that are not built yet use the same shape:
 
-The domain layer must not import Pandas, PySpark, DuckDB, Delta Lake, or Airflow.
+- `transform(bronze_path, destination) -> stats`
+- `write_warehouse(path) -> stats`
 
-### Application Layer
+## 3.4 Technology choice
 
-Coordinates business use cases through domain services and interfaces.
-
-Examples:
-
-- Ingest articles.
-- Normalize source records.
-- Enrich companies.
-- Update warehouse observations.
-- Generate embeddings.
-- Execute semantic searches.
-- Generate analytical exports.
-
-Application services must depend on ports rather than concrete adapters.
-
-### Ports Layer
-
-Defines interfaces for infrastructure capabilities.
-
-Examples:
-
-- DataProcessor.
-- DataReader.
-- DataWriter.
-- WarehouseRepository.
-- VectorRepository.
-- FileStorage.
-- LineageTracker.
-
-Ports describe the operations required by the application without specifying their implementation.
-
-### Adapters Layer
-
-Contains technology-specific implementations.
-
-Processing adapters:
-
-- PandasProcessor.
-- SparkProcessor.
-
-Warehouse adapters:
-
-- DuckDBRepository.
-- DeltaRepository.
-
-Storage adapters:
-
-- LocalFileStorage.
-- S3FileStorage.
-
-Vector adapters:
-
-- DuckDBVectorRepository.
-- NumPyVectorRepository.
-
-Lineage adapters:
-
-- OpenLineageTracker.
-
-Adapters are replaceable implementations of the corresponding ports.
-
-## 3.3 Dependency Injection
-
-The application uses dependency injection to select concrete implementations at runtime.
-
-Example configuration:
-
-```yaml
-platform:
-  processing_engine: pandas
-  warehouse: duckdb
-  storage: local
-  vector_store: duckdb
-  lineage: openlineage
-```
-
-The dependency container resolves the configured implementations and injects them into application services.
-
-Changing the processing engine or warehouse should primarily require:
-
-1. Implementing the corresponding adapter.
-2. Validating compatibility with the port contract.
-3. Updating configuration.
-4. Running the integration and regression test suites.
-
-## 3.4 Technology Migration Strategy
-
-The architecture intentionally separates business rules from execution engines and persistence technologies.
-
-| Capability | Current Implementation | Alternative |
+| Capability | Current implementation | Later replacement, when approved |
 |---|---|---|
-| Processing | Pandas | Apache Spark |
+| Ingest and processing | Pandas | Another engine implementing the same job |
 | Analytical storage | DuckDB | Delta Lake |
-| File storage | Local filesystem | Amazon S3 |
-| Vector storage | DuckDB | Qdrant / Milvus |
-| Lineage | OpenLineage | Alternative lineage adapter |
+| File storage | Local filesystem | Object storage |
+| Vector storage | DuckDB | A dedicated vector store |
+| Lineage | OpenLineage | Another lineage implementation |
 
-Technology migration must not change domain-level business rules.
-
-However, adapters may require different implementations for execution semantics, transaction management, SQL dialects, schema evolution, and distributed processing.
-
-The architecture does not assume that all technologies provide identical capabilities.
-
-## 3.5 Interface Design Principles
-
-Interfaces must be defined around application requirements rather than attempting to reproduce the complete APIs of underlying technologies.
-
-The design should prioritize:
-
-- Small and focused interfaces.
-- Explicit input and output contracts.
-- Technology-independent domain models.
-- Consistent error handling.
-- Explicit transaction boundaries.
-- Schema and data validation.
-- Integration tests for every adapter.
-- Capability-specific interfaces when implementations differ.
-
-Engine-specific objects such as Pandas DataFrames and Spark DataFrames should remain inside processing adapters and application boundaries where their use is necessary.
-
-The domain layer must not depend on these objects.
-
-## 3.6 Testing Strategy
-
-Each adapter must implement the same behavioral contract.
-
-A shared contract test suite should validate:
-
-- Reading datasets.
-- Writing datasets.
-- Upsert behavior.
-- Duplicate handling.
-- Transaction consistency where supported.
-- Schema compatibility.
-- Error handling.
-- Data type preservation.
-
-The same tests should run against DuckDB and future Delta Lake implementations where the corresponding capabilities are supported.
-
-This reduces migration risk and ensures that replacing an adapter does not silently change pipeline behavior.
-
-## 3.7 Architectural Principle
-
-The Data Platform Core Library provides a technology-independent foundation for data processing and persistence.
-
-The pipeline depends on stable interfaces, while technology-specific implementations remain isolated behind adapters.
-
-This enables incremental platform evolution without coupling business logic to individual data engineering frameworks.
+Replacing an engine means a new implementation of the job, contract tests, and a check that the Parquet output matches. SQL dialects, transactions, and distributed execution still differ between engines.
 
 ---
 
@@ -367,6 +219,7 @@ Responsibilities:
 - Capture source metadata.
 - Calculate source checksums.
 - Persist raw records without business transformations.
+- Write malformed records to a reject Parquet and return the path and count.
 
 Storage:
 
@@ -378,7 +231,9 @@ data/
 │
 └── bronze/
     ├── articles.parquet
-    └── companies.parquet
+    ├── companies.parquet
+    ├── articles_rejects.parquet
+    └── companies_rejects.parquet
 ```
 
 Metadata:

@@ -1,0 +1,39 @@
+---
+description: Warehouse modeling, DuckDB SQL, and analytical query conventions.
+globs: "**/*.sql"
+alwaysApply: false
+---
+
+# Data Modeling Standards
+
+Follow the project's Medallion Architecture:
+
+- Bronze: immutable source data.
+- Silver: standardized and enriched data.
+- Gold: analytical models and business-facing datasets.
+
+Warehouse conventions:
+
+- Use dim_ prefix for dimensions.
+- Use fact_ prefix for fact tables.
+- Use descriptive column names.
+- Define explicit data types.
+- Use deterministic primary keys.
+- Preserve source identifiers.
+- Maintain referential integrity.
+
+ARR modeling:
+
+- Store reported ARR observations as historical records.
+- Never sum ARR observations.
+- Latest ARR must be selected by observation date.
+- Quarterly ARR must select the latest observation in each quarter.
+- Invalid or missing ARR must not generate fact records.
+
+SQL conventions:
+
+- Prefer readable CTEs for complex transformations.
+- Avoid SELECT * in production queries.
+- Avoid unnecessary nested queries.
+- Use explicit JOIN conditions.
+- Keep SQL dialect-specific behavior inside the warehouse adapter.

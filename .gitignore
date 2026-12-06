@@ -229,3 +229,6 @@ __marimo__/
 
 #logs
 logs/
+
+#local data
+data/

@@ -15,6 +15,8 @@ RUN sentence_transformers_version="$(awk -F'"' '/^name = "sentence-transformers"
     && uv pip install --no-cache \
         "apache-airflow==${AIRFLOW_VERSION}" \
         "sentence-transformers==${sentence_transformers_version}" \
+        "pandas" \
+        "pyarrow" \
         --constraint "${HOME}/constraints.txt"
 
 # Editable install. The .pth file points at /opt/airflow/project/src, which

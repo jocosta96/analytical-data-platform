@@ -1,0 +1,21 @@
+---
+description: Job contracts keep callers independent of Pandas, Spark, and in-memory row containers.
+alwaysApply: true
+---
+
+# Job contracts
+
+Pipeline steps are jobs. A job reads inputs, writes outputs, and returns stats.
+
+Rules:
+
+1. Callers, including Airflow, receive paths, counts, checksums, and failure counts.
+2. Do not return rows, Pandas DataFrames, Spark DataFrames, or an in-memory table of records.
+3. The current engine is Pandas. A later engine implements the same job.
+4. Pandas and Spark objects stay inside the engine that writes the output.
+5. Business rules on single values, such as revenue, dates, and company matching, stay ordinary functions. The engine calls them.
+6. Do not build an interface that reproduces the Pandas or Spark API.
+7. Airflow orchestrates jobs. It does not contain business logic.
+8. Bronze ingest writes Parquet and returns `IngestStats`.
+
+Replacing an engine means a new implementation of the job, contract tests, and a check that the written data matches.
