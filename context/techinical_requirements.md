@@ -59,8 +59,8 @@ However, the architecture must provide abstraction boundaries that allow these t
 The platform will follow three architectural principles:
 
 1. Medallion Architecture for data organization.
-2. Hexagonal Architecture for application modularity.
-3. Dependency Injection for infrastructure selection.
+2. Job contracts so a caller depends on stats and paths, not on a processing engine.
+3. Dependency injection for selecting the engine that implements a job.
 
 ### 2.1 Medallion Architecture
 
@@ -161,259 +161,49 @@ Marquez will provide the lineage backend and visualization.
 
 ---
 
-## 3. Hexagonal Architecture — Data Platform Core Library
+## 3. Job Contracts
 
 ### 3.1 Objective
 
-Implement a reusable Python library called:
+The library is `analytical_data_platform`.
 
-`data_platform_core`
+Pipeline jobs expose a small contract. The current engine is Pandas. A later engine implements the same job and writes the same outputs. Callers do not receive rows, DataFrames, or an in-memory table of records.
 
-The library must isolate business logic from external technologies and provide interfaces for replacing infrastructure components.
+Business rules on single values stay ordinary functions:
 
-The initial implementation will use:
+- Revenue parsing.
+- Date parsing.
+- Company matching.
+- Category normalization.
 
-- Pandas for data processing.
-- DuckDB for analytical storage.
-- Local filesystem for data persistence.
+The engine calls those functions during silver processing. Bronze ingestion does not apply them.
 
-Future implementations may replace these technologies with:
+### 3.2 Ingest
 
-- Spark for distributed processing.
-- Delta Lake for analytical storage.
-- S3 for object storage.
-- Qdrant or another vector database for vector search.
-
-### 3.2 Architectural Layers
-
-**Domain Layer**
-
-Contains business entities, value objects, and domain rules.
-
-Suggested components:
-
-```text
-domain/
-├── entities/
-│   ├── article.py
-│   ├── company.py
-│   └── arr_observation.py
-├── value_objects/
-│   ├── revenue.py
-│   ├── date_range.py
-│   └── embedding.py
-└── services/
-    ├── revenue_parser.py
-    ├── company_matcher.py
-    └── category_normalizer.py
-```
-
-Responsibilities:
-
-- Define business concepts.
-- Implement business validation.
-- Normalize business values.
-- Avoid direct dependencies on Pandas, Spark, DuckDB, or Delta Lake.
-
-**Application Layer**
-
-Contains application use cases.
-
-```text
-application/
-├── use_cases/
-│   ├── ingest_articles.py
-│   ├── normalize_articles.py
-│   ├── enrich_companies.py
-│   ├── update_arr_observations.py
-│   ├── generate_embeddings.py
-│   └── export_ai_articles.py
-└── services/
-    ├── pipeline_service.py
-    └── similarity_service.py
-```
-
-Responsibilities:
-
-- Coordinate domain operations.
-- Execute processing workflows.
-- Use interfaces defined by the ports layer.
-- Avoid direct infrastructure dependencies.
-
-**Ports Layer**
-
-Defines the contracts between the application and external implementations.
-
-```text
-ports/
-├── data_processor.py
-├── data_reader.py
-├── data_writer.py
-├── warehouse_repository.py
-├── vector_repository.py
-├── file_storage.py
-└── lineage_tracker.py
-```
-
-**Adapters Layer**
-
-Contains concrete implementations of the ports.
-
-```text
-adapters/
-├── processing/
-│   ├── pandas_processor.py
-│   └── spark_processor.py
-├── warehouse/
-│   ├── duckdb_repository.py
-│   └── delta_repository.py
-├── storage/
-│   ├── local_storage.py
-│   └── s3_storage.py
-├── vector/
-│   ├── duckdb_vector_repository.py
-│   └── numpy_vector_repository.py
-└── lineage/
-    └── openlineage_tracker.py
-```
-
-Future adapters should implement the same application-facing contracts.
-
-**Infrastructure and Configuration**
-
-```text
-infrastructure/
-├── dependency_container.py
-├── configuration.py
-└── logging.py
-```
-
-Responsibilities:
-
-- Load configuration.
-- Resolve concrete adapter implementations.
-- Inject dependencies into application services.
-- Configure logging and runtime behavior.
-
-### 3.3 Interface Requirements
-
-The library must expose interfaces rather than requiring application code to depend directly on concrete technologies.
-
-Example processing interface:
+Bronze ingest reads a source file, writes Parquet, and returns stats.
 
 ```python
-from abc import ABC, abstractmethod
-
-
-class DataProcessor(ABC):
-
-    @abstractmethod
-    def read(self, source: str):
-        pass
-
-    @abstractmethod
-    def filter(self, data, conditions):
-        pass
-
-    @abstractmethod
-    def join(self, left, right, conditions):
-        pass
-
-    @abstractmethod
-    def write(self, data, destination: str):
-        pass
+class BronzeIngest(ABC):
+    def ingest(self, request: IngestRequest) -> IngestStats:
+        """Write bronze Parquet and return paths, counts, and a checksum."""
 ```
 
-Example warehouse interface:
+`IngestStats` contains the batch id, source path, SHA-256 checksum, ingestion timestamp, bronze path, optional reject path, record count, and reject count.
 
-```python
-from abc import ABC, abstractmethod
+The contract does not pass a dataset object through read, filter, join, and write. That shape would force every engine to materialize rows for the caller.
 
+### 3.3 Replacing the engine
 
-class WarehouseRepository(ABC):
+Changing the processing engine requires:
 
-    @abstractmethod
-    def upsert(self, table: str, data, keys: list[str]):
-        pass
-
-    @abstractmethod
-    def read(self, table: str):
-        pass
-
-    @abstractmethod
-    def transaction(self):
-        pass
-```
-
-Example lineage interface:
-
-```python
-from abc import ABC, abstractmethod
-
-
-class LineageTracker(ABC):
-
-    @abstractmethod
-    def start_run(self, run_id: str):
-        pass
-
-    @abstractmethod
-    def record_input(self, dataset: str):
-        pass
-
-    @abstractmethod
-    def record_output(self, dataset: str):
-        pass
-
-    @abstractmethod
-    def complete_run(self, status: str):
-        pass
-```
-
-These are initial interface examples. Their final signatures should be designed around actual application use cases.
-
-Avoid creating an abstraction that attempts to reproduce every Pandas or Spark operation.
-
-The goal is to abstract the operations required by the application, not to create a universal DataFrame framework.
-
-Database-specific SQL and transaction behavior should remain encapsulated within the relevant adapter.
-
-### 3.4 Dependency Injection
-
-The application must select concrete implementations through configuration.
-
-Initial configuration:
-
-```yaml
-platform:
-  processing_engine: pandas
-  warehouse: duckdb
-  storage: local
-  vector_store: duckdb
-  lineage: openlineage
-```
-
-Possible future configuration:
-
-```yaml
-platform:
-  processing_engine: spark
-  warehouse: delta
-  storage: s3
-  vector_store: qdrant
-  lineage: openlineage
-```
-
-A dependency container will resolve these configurations and instantiate the appropriate adapters.
-
-Changing a technology should primarily require:
-
-1. Implementing or selecting the new adapter.
+1. Implementing the same job.
 2. Updating configuration.
-3. Running adapter contract tests.
-4. Running application integration tests.
+3. Running the contract tests.
+4. Running the integration tests.
 
-This design reduces migration impact but does not eliminate differences in SQL dialects, execution semantics, transaction behavior, or distributed processing.
+This does not remove differences in SQL dialects, execution, transactions, or distributed processing.
+
+Future jobs use the same shape: `transform(bronze_path, destination) -> stats` and `write_warehouse(path) -> stats`.
 
 ---
 
@@ -427,12 +217,11 @@ yipitdata-pipeline/
 ├── dags/
 │   └── yipitdata_pipeline.py
 │
-├── data_platform_core/
-│   ├── domain/
-│   ├── application/
-│   ├── ports/
-│   ├── adapters/
-│   └── infrastructure/
+├── src/analytical_data_platform/
+│   ├── contracts/
+│   ├── engines/
+│   ├── jobs/
+│   └── schemas/
 │
 ├── semantic/
 │   ├── embedding_service.py
@@ -497,8 +286,10 @@ data/
 │   └── company_metadata.json
 │
 ├── bronze/
-│   ├── articles/
-│   └── companies/
+│   ├── articles.parquet
+│   ├── companies.parquet
+│   ├── articles_rejects.parquet
+│   └── companies_rejects.parquet
 │
 ├── silver/
 │   ├── articles/
@@ -867,7 +658,7 @@ final_data_quality
 ### 8.3 Airflow Implementation Rules
 
 - Keep the DAG definition lightweight.
-- Delegate business logic to `data_platform_core`.
+- Delegate business logic to `analytical_data_platform` jobs.
 - Use XCom only for small metadata and references.
 - Do not pass Pandas DataFrames through XCom.
 - Make tasks safe to retry.
@@ -1172,10 +963,10 @@ The architecture must support future infrastructure changes.
 
 Migration principles:
 
-1. Keep business rules inside the domain and application layers.
-2. Implement new adapters instead of rewriting use cases.
-3. Preserve the existing port contracts where appropriate.
-4. Validate the new adapter through contract tests.
+1. Keep single-value business rules independent of the engine.
+2. Implement a new engine for the existing job instead of returning rows to the caller.
+3. Preserve the job contract where it still returns stats and paths.
+4. Validate the new engine through contract tests.
 5. Run integration and regression tests.
 6. Validate schema and data compatibility.
 7. Compare output correctness between implementations.
@@ -1190,8 +981,8 @@ The architecture should minimize the impact of those differences on business log
 
 The technical implementation will be considered complete when:
 
-1. The project follows the defined Hexagonal Architecture boundaries.
-2. Business logic is independent of Pandas and DuckDB implementations.
+1. Pipeline jobs return stats and paths, and callers do not receive rows.
+2. Single-value business rules do not import Pandas or DuckDB.
 3. Pandas and DuckDB adapters are functional.
 4. The warehouse schema is implemented.
 5. The Airflow DAG successfully orchestrates the pipeline.
@@ -1213,11 +1004,11 @@ The following principles should guide implementation decisions:
 
 - Business logic must not depend on infrastructure.
 - Airflow must orchestrate, not implement, business rules.
-- Data processing and persistence must be replaceable through adapters.
+- A new engine can replace Pandas or DuckDB by implementing the same job.
 - Source data must remain traceable.
 - Invalid business data must not be silently converted into valid values.
 - Historical observations must be preserved.
 - Every transformation must be testable.
 - Data quality must be measurable.
-- Infrastructure changes must not require unnecessary changes to the domain layer.
+- A new engine implements the existing job contract.
 - Complexity must be proportional to the dataset and expected workload.
