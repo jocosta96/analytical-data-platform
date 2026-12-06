@@ -9,7 +9,8 @@ from analytical_data_platform.contracts.ingest import (
 from analytical_data_platform.jobs.bronze_ingest import (
     bronze_run_paths,
     logical_date_from_ds,
-    run_bronze_ingest,
+    run_bronze_articles_ingest,
+    run_bronze_companies_ingest,
 )
 
 
@@ -53,10 +54,12 @@ class _RecordingIngest(BronzeIngest):
         )
 
 
-def test_run_bronze_ingest_uses_logical_date_and_pipeline_id(tmp_path: Path) -> None:
+def test_run_bronze_articles_ingest_uses_logical_date_and_pipeline_id(
+    tmp_path: Path,
+) -> None:
     engine = _RecordingIngest()
 
-    payload = run_bronze_ingest(
+    payload = run_bronze_articles_ingest(
         logical_date=datetime(2026, 12, 5, 0, 0, tzinfo=UTC),
         pipeline_id="manual__2026-12-05T00:00:00+00:00",
         data_root=tmp_path,
@@ -65,13 +68,28 @@ def test_run_bronze_ingest_uses_logical_date_and_pipeline_id(tmp_path: Path) -> 
 
     assert payload["pipeline_id"] == "manual__2026-12-05T00:00:00+00:00"
     assert payload["execution_date"] == "2026-12-05"
-    assert payload["articles"]["record_count"] == 3
+    assert payload["dataset"] == "articles"
+    assert payload["record_count"] == 3
     assert "records" not in payload
+    assert len(engine.requests) == 1
     assert (
         engine.requests[0].bronze_path
         == tmp_path / "10_bronze/2026/12/05/articles.parquet"
     )
     assert engine.requests[0].pipeline_id == "manual__2026-12-05T00:00:00+00:00"
-    assert engine.requests[1].source == (
+
+
+def test_run_bronze_companies_ingest_reads_company_source(tmp_path: Path) -> None:
+    engine = _RecordingIngest()
+
+    run_bronze_companies_ingest(
+        logical_date=datetime(2026, 12, 5, 0, 0, tzinfo=UTC),
+        pipeline_id="manual__2026-12-05T00:00:00+00:00",
+        data_root=tmp_path,
+        ingest=engine,
+    )
+
+    assert len(engine.requests) == 1
+    assert engine.requests[0].source == (
         tmp_path / "00_raw/flat_files/company_metadata/2026/12/05/company_metadata.json"
     )

@@ -21,4 +21,4 @@ Output files for one execution date, under `data/10_bronze/YYYY/MM/DD/`:
 - `companies.parquet`
 - `articles_rejects.parquet` and `companies_rejects.parquet` when that source has rejected rows
 
-The Airflow DAG `yipitdata_arr_pipeline` runs this job once per day. The TaskFlow task receives `ds` and `run_id`; the partition date is `ds`. The task returns paths and counts. The container reads those files from `/opt/airflow/data` (`DATA_ROOT`).
+Airflow DAGs `yipitdata_bronze_articles` and `yipitdata_bronze_companies` run once per day. Each TaskFlow task receives `ds` and `run_id`, declares OpenLineage input and output `Asset`s on the task, and returns paths and counts. Logical dataset names live in `analytical_data_platform.lineage.lineage_config`. The container reads files from `/opt/airflow/data` (`DATA_ROOT`).

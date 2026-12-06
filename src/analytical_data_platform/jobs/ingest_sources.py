@@ -8,6 +8,7 @@ from analytical_data_platform.contracts.ingest import (
     BatchIngestResult,
     BronzeIngest,
     IngestRequest,
+    IngestStats,
 )
 
 logger = logging.getLogger(__name__)
@@ -34,25 +35,11 @@ class IngestSources:
                 "execution_date": execution_date.isoformat(),
             },
         )
-        articles = self._ingest.ingest(
-            _request(
-                articles_source,
-                "articles",
-                bronze_dir / "articles.parquet",
-                bronze_dir / "articles_rejects.parquet",
-                pipeline_id,
-                execution_date,
-            )
+        articles = self.ingest_articles(
+            articles_source, bronze_dir, pipeline_id, execution_date
         )
-        companies = self._ingest.ingest(
-            _request(
-                companies_source,
-                "companies",
-                bronze_dir / "companies.parquet",
-                bronze_dir / "companies_rejects.parquet",
-                pipeline_id,
-                execution_date,
-            )
+        companies = self.ingest_companies(
+            companies_source, bronze_dir, pipeline_id, execution_date
         )
         logger.info(
             "bronze ingestion completed",
@@ -67,6 +54,42 @@ class IngestSources:
         )
         return BatchIngestResult(
             batch_id=pipeline_id, articles=articles, companies=companies
+        )
+
+    def ingest_articles(
+        self,
+        articles_source: Path,
+        bronze_dir: Path,
+        pipeline_id: str,
+        execution_date: date,
+    ) -> IngestStats:
+        return self._ingest.ingest(
+            _request(
+                articles_source,
+                "articles",
+                bronze_dir / "articles.parquet",
+                bronze_dir / "articles_rejects.parquet",
+                pipeline_id,
+                execution_date,
+            )
+        )
+
+    def ingest_companies(
+        self,
+        companies_source: Path,
+        bronze_dir: Path,
+        pipeline_id: str,
+        execution_date: date,
+    ) -> IngestStats:
+        return self._ingest.ingest(
+            _request(
+                companies_source,
+                "companies",
+                bronze_dir / "companies.parquet",
+                bronze_dir / "companies_rejects.parquet",
+                pipeline_id,
+                execution_date,
+            )
         )
 
 

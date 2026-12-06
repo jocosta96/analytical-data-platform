@@ -44,32 +44,54 @@ def bronze_run_paths(data_root: Path, execution_date: date) -> BronzeRunPaths:
     )
 
 
-def run_bronze_ingest(
+def run_bronze_articles_ingest(
     logical_date: datetime,
     pipeline_id: str,
     data_root: Path,
     ingest: BronzeIngest | None = None,
 ) -> dict[str, object]:
-    """Ingest the source partition for an Airflow logical date.
-
-    ``pipeline_id`` is the Airflow DAG run id. The returned dict is small enough
-    for XCom and contains no rows.
-    """
+    """Ingest the article CSV for an Airflow logical date."""
     execution_date = logical_date.date()
     paths = bronze_run_paths(data_root, execution_date)
-    result = IngestSources(ingest or PandasBronzeIngest()).execute(
+    job = IngestSources(ingest or PandasBronzeIngest())
+    stats = job.ingest_articles(
         paths.articles_source,
+        paths.bronze_dir,
+        pipeline_id=pipeline_id,
+        execution_date=execution_date,
+    )
+    return _bronze_task_payload(pipeline_id, execution_date, stats)
+
+
+def run_bronze_companies_ingest(
+    logical_date: datetime,
+    pipeline_id: str,
+    data_root: Path,
+    ingest: BronzeIngest | None = None,
+) -> dict[str, object]:
+    """Ingest the company metadata JSON for an Airflow logical date."""
+    execution_date = logical_date.date()
+    paths = bronze_run_paths(data_root, execution_date)
+    job = IngestSources(ingest or PandasBronzeIngest())
+    stats = job.ingest_companies(
         paths.companies_source,
         paths.bronze_dir,
         pipeline_id=pipeline_id,
         execution_date=execution_date,
     )
-    return {
-        "pipeline_id": result.batch_id,
-        "execution_date": execution_date.isoformat(),
-        "articles": _stats_payload(result.articles),
-        "companies": _stats_payload(result.companies),
-    }
+    return _bronze_task_payload(pipeline_id, execution_date, stats)
+
+
+def _bronze_task_payload(
+    pipeline_id: str,
+    execution_date: date,
+    stats: IngestStats,
+) -> dict[str, object]:
+    payload = _stats_payload(stats)
+    payload["pipeline_id"] = pipeline_id
+    payload["execution_date"] = execution_date.isoformat()
+    payload["dataset"] = stats.dataset_name
+    return payload
 
 
 def _stats_payload(stats: IngestStats) -> dict[str, object]:
