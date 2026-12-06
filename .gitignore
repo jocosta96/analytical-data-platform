@@ -232,3 +232,5 @@ logs/
 
 #local data
 data/
+
+adhoc/

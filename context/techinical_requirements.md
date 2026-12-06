@@ -203,7 +203,7 @@ Changing the processing engine requires:
 
 This does not remove differences in SQL dialects, execution, transactions, or distributed processing.
 
-Future jobs use the same shape: `transform(bronze_path, destination) -> stats` and `write_warehouse(path) -> stats`.
+Each silver job uses `transform(request) -> stats` for one dataset. Article silver reads only bronze articles. The star schema joins bronze articles to bronze companies. `show_frames` defaults to false. When true, the engine logs each DataFrame for that dataset. The stats contain the database path, a content checksum, and quality counts, not rows. `write_warehouse(path) -> stats` is not built yet. Bronze stays Parquet, one file per day. Silver is one DuckDB database, `data/20_silver/silver.duckdb`, with one table per dataset, upserted by business key. Gold remains the dimensional warehouse.
 
 ---
 
@@ -215,7 +215,8 @@ Suggested project structure:
 yipitdata-pipeline/
 │
 ├── dags/
-│   └── yipitdata_pipeline.py
+│   ├── yipitdata_articles.py
+│   └── yipitdata_companies.py
 │
 ├── src/analytical_data_platform/
 │   ├── contracts/
@@ -281,19 +282,16 @@ Suggested structure:
 
 ```text
 data/
-├── raw/
-│   ├── tech_news.csv
-│   └── company_metadata.json
+├── 00_raw/flat_files/
+│   ├── tech_news/YYYY/MM/DD/tech_news.csv
+│   └── company_metadata/YYYY/MM/DD/company_metadata.json
 │
-├── bronze/
-│   ├── articles.parquet
-│   ├── companies.parquet
-│   ├── articles_rejects.parquet
-│   └── companies_rejects.parquet
+├── 10_bronze/
+│   ├── articles/YYYY/MM/DD/articles.parquet
+│   └── companies/YYYY/MM/DD/companies.parquet
 │
-├── silver/
-│   ├── articles/
-│   └── companies/
+├── 20_silver/
+│   └── silver.duckdb
 │
 └── gold/
     ├── warehouse.duckdb
@@ -607,25 +605,11 @@ For each article:
 
 ### 8.1 DAG Design
 
-Create one DAG:
-
-`yipitdata_arr_pipeline`
-
-The DAG must orchestrate application use cases rather than contain business logic.
-
-Suggested TaskGroups:
-
-- `ingestion`
-- `transformation`
-- `warehouse`
-- `semantic`
-- `exports`
+Create one DAG per dataset. The live DAGs are `yipitdata_articles` and `yipitdata_companies`. Each DAG orchestrates that dataset's use cases and does not contain business logic. The silver task depends on the bronze task. Do not add a layer DAG or a task that writes every dataset.
 
 ### 8.2 Task Sequence
 
 ```text
-ingest_sources
-      |
 bronze_ingestion
       |
 validate_sources

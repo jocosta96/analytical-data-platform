@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+from analytical_data_platform.contracts.ingest import IngestRequest
 from analytical_data_platform.engines.pandas_bronze import PandasBronzeIngest
-from analytical_data_platform.jobs.ingest_sources import IngestSources
 
 FIXED_TIME = datetime(2026, 12, 5, 15, 0, tzinfo=UTC)
 ARTICLE_HEADER = (
@@ -53,40 +53,57 @@ def test_ingest_both_sources_to_bronze(tmp_path: Path) -> None:
     article_bytes = articles.read_bytes()
     company_bytes = companies.read_bytes()
     bronze = tmp_path / "bronze"
-    job = IngestSources(PandasBronzeIngest(clock=lambda: FIXED_TIME))
-
-    result = job.execute(
-        articles,
-        companies,
-        bronze,
-        pipeline_id="batch-real",
-        execution_date=date(2026, 12, 5),
+    engine = PandasBronzeIngest(clock=lambda: FIXED_TIME)
+    articles_stats = engine.ingest(
+        IngestRequest(
+            source=articles,
+            dataset_name="articles",
+            bronze_path=bronze / "articles.parquet",
+            rejects_path=bronze / "articles_rejects.parquet",
+            batch_id="batch-real",
+            pipeline_id="batch-real",
+            execution_date=date(2026, 12, 5),
+        )
+    )
+    companies_stats = engine.ingest(
+        IngestRequest(
+            source=companies,
+            dataset_name="companies",
+            bronze_path=bronze / "companies.parquet",
+            rejects_path=bronze / "companies_rejects.parquet",
+            batch_id="batch-real",
+            pipeline_id="batch-real",
+            execution_date=date(2026, 12, 5),
+        )
     )
 
     assert articles.read_bytes() == article_bytes
     assert companies.read_bytes() == company_bytes
-    assert result.articles.record_count == 2
-    assert result.articles.reject_count == 0
-    assert result.articles.rejects_path is None
-    assert result.articles.source_checksum == hashlib.sha256(article_bytes).hexdigest()
-    assert result.companies.record_count == 2
-    assert result.companies.reject_count == 0
-    assert result.companies.source_checksum == hashlib.sha256(company_bytes).hexdigest()
-    assert result.articles.batch_id == result.companies.batch_id == "batch-real"
-    assert not hasattr(result, "records")
+    assert articles_stats.record_count == 2
+    assert articles_stats.reject_count == 0
+    assert articles_stats.rejects_path is None
+    assert articles_stats.source_checksum == hashlib.sha256(article_bytes).hexdigest()
+    assert companies_stats.record_count == 2
+    assert companies_stats.reject_count == 0
+    assert companies_stats.source_checksum == hashlib.sha256(company_bytes).hexdigest()
+    assert articles_stats.batch_id == companies_stats.batch_id == "batch-real"
+    assert not hasattr(articles_stats, "records")
+    assert pq.read_schema(articles_stats.bronze_path).metadata is None
 
-    articles_table = pq.read_table(result.articles.bronze_path)
+    articles_table = pq.read_table(articles_stats.bronze_path)
     assert articles_table.column("article_id").to_pylist()[0] == "ART0001"
     assert articles_table.column("revenue").to_pylist()[0] == ""
     assert articles_table.column("revenue").to_pylist()[1] == "£244,094,488"
     assert articles_table.column("batch_id").to_pylist()[0] == "batch-real"
     assert articles_table.column("pipeline_id").to_pylist()[0] == "batch-real"
     assert articles_table.column("execution_date").to_pylist()[0] == date(2026, 12, 5)
-    assert articles_table.column("source_path").to_pylist()[0] == str(articles.resolve())
+    assert articles_table.column("source_path").to_pylist()[0] == str(
+        articles.resolve()
+    )
     modified = datetime.fromtimestamp(articles.stat().st_mtime, tz=UTC)
     assert articles_table.column("source_modified_at").to_pylist()[0] == modified
 
-    companies_table = pq.read_table(result.companies.bronze_path)
+    companies_table = pq.read_table(companies_stats.bronze_path)
     rows = companies_table.to_pylist()
     openai = next(row for row in rows if row["company_name"] == "OpenAI")
     anthropic = next(row for row in rows if row["company_name"] == "Anthropic")

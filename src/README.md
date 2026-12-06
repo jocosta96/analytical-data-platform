@@ -6,7 +6,7 @@ Internal library for the analytical platform.
 
 `PandasBronzeIngest` implements the `BronzeIngest` job. It reads a source file, writes bronze Parquet, and returns `IngestStats`. The stats contain paths, counts, a SHA-256 checksum, and a timestamp. They do not contain rows.
 
-`IngestSources` runs that job for `tech_news.csv` and `company_metadata.json` under one batch id.
+`run_bronze_articles_ingest` writes the article file. `run_bronze_companies_ingest` writes the company file. Neither call writes the other dataset.
 
 - CSV values stay text, including empty revenue fields.
 - JSON company objects are flattened in the engine. The object key becomes `company_name`, and nested JSON types are preserved.
@@ -15,10 +15,46 @@ Internal library for the analytical platform.
 - A file with the wrong structure raises `SourceStructureError` and writes no Parquet for that file.
 - A malformed record is written to a reject Parquet. Valid rows are still written to bronze. When nothing is rejected, no reject file is written.
 
-Output files for one execution date, under `data/10_bronze/YYYY/MM/DD/`:
+Output files for one execution date. The dataset comes before the date:
 
-- `articles.parquet`
-- `companies.parquet`
-- `articles_rejects.parquet` and `companies_rejects.parquet` when that source has rejected rows
+- `data/10_bronze/articles/YYYY/MM/DD/articles.parquet`
+- `data/10_bronze/companies/YYYY/MM/DD/companies.parquet`
+- `articles_rejects.parquet` and `companies_rejects.parquet` in that dataset's date folder when that source has rejected rows
 
-Airflow DAGs `yipitdata_bronze_articles` and `yipitdata_bronze_companies` run once per day. Each TaskFlow task receives `ds` and `run_id`, declares OpenLineage input and output `Asset`s on the task, and returns paths and counts. Logical dataset names live in `analytical_data_platform.lineage.lineage_config`. The container reads files from `/opt/airflow/data` (`DATA_ROOT`).
+Airflow DAGs `yipitdata_articles` and `yipitdata_companies` each own one dataset. The bronze task runs first and the silver task depends on it. Each task receives `ds` and `run_id`, declares OpenLineage input and output `Asset`s, and returns paths and counts. Logical dataset names live in `analytical_data_platform.lineage.lineage_config`. The container reads files from `/opt/airflow/data` (`DATA_ROOT`).
+
+Bronze Parquet is written with an explicit Arrow schema and no Pandas schema metadata.
+
+Run one dataset locally from the repository root:
+
+```bash
+uv run python -m analytical_data_platform.jobs.bronze_articles --date 2026-12-05
+uv run python -m analytical_data_platform.jobs.bronze_companies --date 2026-12-05
+```
+
+`--data-root` defaults to `data`. `--pipeline-id` defaults to `local`. Omit `--date` to use today UTC.
+
+## Silver transform
+
+`PandasArticleSilver` upserts the `articles` table in `data/20_silver/silver.duckdb`. It reads bronze articles only and keeps the original company name. `PandasCompanySilver` upserts `companies` in that same database. The star schema joins those bronze datasets later. Each job writes only its own table. Each returns stats with the database path, a content checksum, counts, and data-quality counts. The stats do not contain rows.
+
+The business key is `article_id` for articles and `company_id` for companies. Running the same day again replaces those keys. A later day adds new keys and updates keys that appear again. `SELECT * FROM articles` returns every stored day.
+
+`show_frames` defaults to false. When true, that dataset's engine logs the full DataFrame after each of its blocks. Regular loads leave the flag false. Each dataset DAG exposes the same flag and defaults it to false.
+
+Run one dataset locally from the repository root:
+
+```bash
+uv run python -m analytical_data_platform.jobs.bronze_conversion_rates --date 2026-12-05
+uv run python -m analytical_data_platform.jobs.bronze_articles --date 2026-12-05
+uv run python -m analytical_data_platform.jobs.silver_articles --date 2026-12-05 --show-frames
+uv run python -m analytical_data_platform.jobs.silver_companies --date 2026-12-05
+```
+
+Article silver reads bronze conversion rates for the same date. Raw rates live at `data/00_raw/flat_files/currency_conversion_dates/YYYY/MM/DD/conversion_rates.json`.
+
+Leave off `--show-frames` for a regular load. The command prints paths and counts. The frames go to the log.
+
+Blocks call ordinary functions for revenue, publication dates, categories, company matching, company age, and company size. Pandas stays inside the engine.
+
+Slash dates are read day first, so `04/05/2024` is 4 May 2024. Silver articles do not store year, quarter, or month. Missing, undisclosed, and invalid revenue stay null. `is_ai_related` on a silver article follows the article category. The matched company industry is applied by the star schema.

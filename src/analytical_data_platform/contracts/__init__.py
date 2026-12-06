@@ -1,15 +1,27 @@
 """Job contracts shared by pipeline engines."""
 
 from analytical_data_platform.contracts.ingest import (
-    BatchIngestResult,
     BronzeIngest,
     IngestRequest,
     IngestStats,
 )
+from analytical_data_platform.contracts.silver import (
+    ArticleSilverRequest,
+    ArticleSilverStats,
+    ArticleSilverTransform,
+    CompanySilverRequest,
+    CompanySilverStats,
+    CompanySilverTransform,
+)
 
 __all__ = [
-    "BatchIngestResult",
+    "ArticleSilverRequest",
+    "ArticleSilverStats",
+    "ArticleSilverTransform",
     "BronzeIngest",
+    "CompanySilverRequest",
+    "CompanySilverStats",
+    "CompanySilverTransform",
     "IngestRequest",
     "IngestStats",
 ]

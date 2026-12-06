@@ -73,86 +73,118 @@ class PandasBronzeIngest(BronzeIngest):
         self._clock = clock or (lambda: datetime.now(UTC))
 
     def ingest(self, request: IngestRequest) -> IngestStats:
-        schema = get_source_schema(request.dataset_name)
-        path = Path(request.source)
-        if not path.is_file():
-            raise SourceStructureError(str(path), "Source file does not exist.")
-        if path.suffix.lower() != f".{schema.source_format}":
-            expected = schema.source_format
-            raise SourceStructureError(
-                str(path),
-                f"Expected a .{expected} file for dataset '{schema.name}'.",
-            )
-
+        schema, path = _open_source(request)
         raw = path.read_bytes()
         checksum = hashlib.sha256(raw).hexdigest()
-        text = _decode_utf8(path, raw)
-        if schema.source_format == "csv":
-            columns, records, rejected = _read_articles(path, text, schema)
-        else:
-            columns, records, rejected = _read_companies(path, text, schema)
-
-        ingested_at = self._clock()
-        source_modified_at = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
-        source_path = str(path.resolve())
-        lineage = SourceLineage(
-            source_file=path.name,
-            source_path=source_path,
-            source_checksum=checksum,
-            source_modified_at=source_modified_at,
-            ingested_at=ingested_at,
-            execution_date=request.execution_date,
-            pipeline_id=request.pipeline_id,
-            batch_id=request.batch_id,
-        )
+        columns, records, rejected = _read_records(path, raw, schema)
+        lineage = _source_lineage(request, path, checksum, self._clock())
         frame = _with_lineage(
             pd.DataFrame.from_records(records, columns=list(columns)),
             lineage,
         )
         _write_frame(frame, request.bronze_path, _bronze_schema(schema, columns))
+        rejects_path = _write_rejects(request, path, lineage, rejected)
+        return _ingest_stats(request, schema, lineage, rejects_path, records, rejected)
 
-        rejects_path = None
-        if rejected:
-            for item in rejected:
-                item["batch_id"] = request.batch_id
-                item["pipeline_id"] = request.pipeline_id
-                item["execution_date"] = request.execution_date
-                item["source_file"] = path.name
-                item["source_path"] = source_path
-                item["source_modified_at"] = source_modified_at
-            reject_frame = pd.DataFrame.from_records(
-                rejected, columns=list(REJECT_COLUMNS)
-            )
-            _write_frame(reject_frame, request.rejects_path, _reject_schema())
-            rejects_path = Path(request.rejects_path)
-        elif request.rejects_path.exists():
+
+def _open_source(request: IngestRequest) -> tuple[SourceSchema, Path]:
+    schema = get_source_schema(request.dataset_name)
+    path = Path(request.source)
+    if not path.is_file():
+        raise SourceStructureError(str(path), "Source file does not exist.")
+    if path.suffix.lower() != f".{schema.source_format}":
+        expected = schema.source_format
+        raise SourceStructureError(
+            str(path),
+            f"Expected a .{expected} file for dataset '{schema.name}'.",
+        )
+    return schema, path
+
+
+def _read_records(
+    path: Path,
+    raw: bytes,
+    schema: SourceSchema,
+) -> tuple[tuple[str, ...], list[dict[str, object]], list[dict[str, object]]]:
+    text = _decode_utf8(path, raw)
+    if schema.source_format == "csv":
+        return _read_articles(path, text, schema)
+    return _read_companies(path, text, schema)
+
+
+def _source_lineage(
+    request: IngestRequest,
+    path: Path,
+    checksum: str,
+    ingested_at: datetime,
+) -> SourceLineage:
+    return SourceLineage(
+        source_file=path.name,
+        source_path=str(path.resolve()),
+        source_checksum=checksum,
+        source_modified_at=datetime.fromtimestamp(path.stat().st_mtime, tz=UTC),
+        ingested_at=ingested_at,
+        execution_date=request.execution_date,
+        pipeline_id=request.pipeline_id,
+        batch_id=request.batch_id,
+    )
+
+
+def _write_rejects(
+    request: IngestRequest,
+    path: Path,
+    lineage: SourceLineage,
+    rejected: list[dict[str, object]],
+) -> Path | None:
+    if not rejected:
+        if request.rejects_path.exists():
             request.rejects_path.unlink()
+        return None
+    for item in rejected:
+        item["batch_id"] = request.batch_id
+        item["pipeline_id"] = request.pipeline_id
+        item["execution_date"] = request.execution_date
+        item["source_file"] = path.name
+        item["source_path"] = lineage.source_path
+        item["source_modified_at"] = lineage.source_modified_at
+    reject_frame = pd.DataFrame.from_records(rejected, columns=list(REJECT_COLUMNS))
+    _write_frame(reject_frame, request.rejects_path, _reject_schema())
+    return Path(request.rejects_path)
 
-        stats = IngestStats(
-            dataset_name=schema.name,
-            batch_id=request.batch_id,
-            pipeline_id=request.pipeline_id,
-            execution_date=request.execution_date,
-            source_path=source_path,
-            source_checksum=checksum,
-            source_modified_at=source_modified_at,
-            ingested_at=ingested_at,
-            bronze_path=Path(request.bronze_path),
-            rejects_path=rejects_path,
-            record_count=len(records),
-            reject_count=len(rejected),
-        )
-        logger.info(
-            "bronze ingest completed",
-            extra={
-                "dataset_name": stats.dataset_name,
-                "batch_id": stats.batch_id,
-                "record_count": stats.record_count,
-                "reject_count": stats.reject_count,
-                "source_checksum": stats.source_checksum,
-            },
-        )
-        return stats
+
+def _ingest_stats(
+    request: IngestRequest,
+    schema: SourceSchema,
+    lineage: SourceLineage,
+    rejects_path: Path | None,
+    records: list[dict[str, object]],
+    rejected: list[dict[str, object]],
+) -> IngestStats:
+    stats = IngestStats(
+        dataset_name=schema.name,
+        batch_id=request.batch_id,
+        pipeline_id=request.pipeline_id,
+        execution_date=request.execution_date,
+        source_path=lineage.source_path,
+        source_checksum=lineage.source_checksum,
+        source_modified_at=lineage.source_modified_at,
+        ingested_at=lineage.ingested_at,
+        bronze_path=Path(request.bronze_path),
+        rejects_path=rejects_path,
+        record_count=len(records),
+        reject_count=len(rejected),
+    )
+    logger.info(
+        "bronze ingest completed",
+        extra={
+            "dataset_name": stats.dataset_name,
+            "batch_id": stats.batch_id,
+            "record_count": stats.record_count,
+            "reject_count": stats.reject_count,
+            "source_checksum": stats.source_checksum,
+        },
+    )
+    return stats
 
 
 def _decode_utf8(path: Path, raw: bytes) -> str:
@@ -321,6 +353,8 @@ def _matches_type(value: object, value_type: str | None) -> bool:
         return isinstance(value, bool)
     if value_type == "string_or_null":
         return value is None or isinstance(value, str)
+    if value_type == "number":
+        return isinstance(value, int | float) and not isinstance(value, bool)
     return True
 
 
@@ -400,6 +434,8 @@ def _arrow_field(schema: SourceSchema, column: str) -> pa.Field:
         return pa.field(column, pa.int64())
     if spec.value_type == "boolean":
         return pa.field(column, pa.bool_())
+    if spec.value_type == "number":
+        return pa.field(column, pa.float64())
     return pa.field(column, pa.string(), nullable=True)
 
 
@@ -425,6 +461,7 @@ def _write_frame(frame: pd.DataFrame, path: Path, schema: pa.Schema) -> None:
     else:
         aligned = frame.reindex(columns=[field.name for field in schema])
         table = pa.Table.from_pandas(aligned, schema=schema, preserve_index=False)
+    table = table.replace_schema_metadata(None)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.tmp")
     pq.write_table(table, temporary)

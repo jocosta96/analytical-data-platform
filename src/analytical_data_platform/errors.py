@@ -8,3 +8,12 @@ class SourceStructureError(Exception):
         self.source_path = source_path
         self.message = message
         super().__init__(f"{source_path}: {message}")
+
+
+class SilverInputError(Exception):
+    """Raised when a bronze input cannot be transformed."""
+
+    def __init__(self, source_path: str, message: str) -> None:
+        self.source_path = source_path
+        self.message = message
+        super().__init__(f"{source_path}: {message}")

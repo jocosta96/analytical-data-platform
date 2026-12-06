@@ -10,6 +10,8 @@ alwaysApply: false
 - DAGs must orchestrate application use cases.
 - Never implement business logic directly inside DAG definitions.
 - Keep DAG files lightweight.
+- One DAG owns one dataset. Chain that dataset's stages. The silver task depends on the bronze task.
+- Do not add a DAG for a whole layer.
 - Use TaskGroups to organize logical stages.
 - Define explicit task dependencies.
 - Use XCom only for small metadata and references.

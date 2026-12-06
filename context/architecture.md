@@ -174,16 +174,21 @@ The result carries:
 - reject path when malformed records were written, otherwise none
 - record count and reject count
 
-`IngestSources` creates one batch id and calls the engine for the article CSV and the company JSON.
+`run_bronze_articles_ingest` and `run_bronze_companies_ingest` each call the engine for one source file. The DAGs are `yipitdata_articles` and `yipitdata_companies`. In each DAG the silver task depends on the bronze task.
 
 A file that does not match its structural contract raises `SourceStructureError` and does not write that file's Parquet. A malformed record is written to the reject Parquet. Valid rows are still written to bronze.
 
-## 3.3 Later jobs
+## 3.3 Silver transform
 
-Jobs that are not built yet use the same shape:
+`PandasArticleSilver.transform` reads bronze articles and upserts `articles` in `data/20_silver/silver.duckdb`. It does not read or write companies.
 
-- `transform(bronze_path, destination) -> stats`
-- `write_warehouse(path) -> stats`
+`PandasCompanySilver.transform` reads company bronze and upserts `companies` in that same database.
+
+Each request carries that dataset's bronze path, the destination directory, the batch id, and `show_frames`. `show_frames` defaults to false. When it is true, the engine logs the full DataFrame after each block for that dataset. Regular loads leave it false. The flag does not add a DataFrame to the return value.
+
+The result carries paths, SHA-256 checksums, and quality counts for that dataset. It does not carry rows.
+
+`write_warehouse(path) -> stats` is not built yet.
 
 ## 3.4 Technology choice
 
@@ -225,15 +230,13 @@ Storage:
 
 ```text
 data/
-├── input/
-│   ├── tech_news.csv
-│   └── company_metadata.json
+├── 00_raw/flat_files/
+│   ├── tech_news/YYYY/MM/DD/tech_news.csv
+│   └── company_metadata/YYYY/MM/DD/company_metadata.json
 │
-└── bronze/
-    ├── articles.parquet
-    ├── companies.parquet
-    ├── articles_rejects.parquet
-    └── companies_rejects.parquet
+└── 10_bronze/
+    ├── articles/YYYY/MM/DD/articles.parquet
+    └── companies/YYYY/MM/DD/companies.parquet
 ```
 
 Metadata:
@@ -260,10 +263,9 @@ Transformations:
 
 ### Date normalization
 
-- Normalize source dates.
-- Handle ambiguous numeric dates through an explicit policy.
-- Derive year, quarter, and month.
-- Preserve original values and parsing status.
+- Parse `YYYY-MM-DD` first, then day-first mixed dates.
+- Preserve the original value and the parse status.
+- Year, quarter, and month belong on `dim_date`, not on silver articles.
 
 ### Category normalization
 
@@ -280,49 +282,18 @@ AI / ML
      AI_ML
 ```
 
-### Company resolution
+### Company resolution and enrichment
 
-Matching sequence:
+The star schema joins bronze articles to bronze companies. That join resolves the company name, records the match, and copies industry, founding year, headquarters, employee count, public status, and ticker onto the article. It also calculates company age and size. Silver does not run this join. Silver articles keep the original `company_name`. Silver companies standardize the company dataset on its own, including `company_size_category` from `employee_count`.
 
-1. Exact canonical name.
-2. Explicit aliases.
-3. Fuzzy matching with RapidFuzz.
-4. Unmatched or ambiguous classification.
+Size bands live in `rules/enrichment.py` as `COMPANY_SIZE_BANDS` with `min_employees`, `max_employees`, and `company_size_category`. The star schema reuses the same `company_size()` helper when it joins articles to companies.
 
-Uncertain matches must not be silently accepted.
+Silver is one DuckDB database, `data/20_silver/silver.duckdb`. Article rows live in `articles`. Company rows live in `companies`. A rerun upserts by `article_id` or `company_id`, so the file holds every execution date without a second copy of the same key. Query `SELECT * FROM articles` to read the whole article dataset. The article job and the company job must not write this file at the same time.
 
-Generate:
-
-- `unmatched_companies.csv`
-- `ambiguous_company_matches.csv`
-
-### Company enrichment
-
-Enrich records with:
-
-- Industry.
-- Founded year.
-- Headquarters.
-- Employee count.
-- Public/private status.
-- Stock ticker.
-
-Calculate company age and size category.
-
-Size categories:
-
-| Employee Count | Classification |
-|---|---|
-| < 10,000 | Small |
-| 10,000–30,000 | Medium |
-| > 30,000 | Large |
-
-Silver persistence:
+`show_frames` is a request flag. Regular loads pass false. A debug run passes true and the engine logs each block's DataFrame.
 
 ```text
-data/silver/
-├── articles_enriched.parquet
-└── companies_enriched.parquet
+data/20_silver/silver.duckdb
 ```
 
 ## 3.3 Gold Layer
@@ -595,15 +566,11 @@ For the current dataset, exact similarity calculation is sufficient. DuckDB VSS/
 
 ## 7.1 DAG
 
-DAG name:
+One DAG owns one dataset. The live DAGs are `yipitdata_articles` and `yipitdata_companies`. In each DAG the silver task depends on the bronze task. Later warehouse, semantic, and export stages are further tasks on the dataset they write. Do not add one DAG for a layer or one task that writes every dataset.
 
-`yipitdata_arr_pipeline`
-
-Suggested execution sequence:
+Suggested execution sequence inside a dataset DAG:
 
 ```text
-ingest_sources
-      |
 bronze_ingestion
       |
 validate_sources
@@ -917,7 +884,8 @@ yipitdata-arr-pipeline/
 │   └── quality/
 │
 ├── dags/
-│   └── yipitdata_arr_pipeline.py
+│   ├── yipitdata_articles.py
+│   └── yipitdata_companies.py
 │
 ├── src/
 │   └── yipitdata/

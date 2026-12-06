@@ -1,0 +1,101 @@
+"""Column lists for the silver DuckDB tables."""
+
+import pyarrow as pa
+
+ARTICLES_TABLE = "articles"
+COMPANIES_TABLE = "companies"
+
+ARTICLE_REQUIRED = (
+    "article_id",
+    "title",
+    "company_name",
+    "published_date",
+    "category",
+    "revenue",
+    "summary",
+    "url",
+    "source_file",
+    "source_path",
+    "source_checksum",
+    "source_modified_at",
+    "ingested_at",
+    "execution_date",
+    "pipeline_id",
+    "batch_id",
+)
+COMPANY_REQUIRED = (
+    "company_name",
+    "founded_year",
+    "headquarters",
+    "employee_count",
+    "industry",
+    "is_public",
+    "stock_ticker",
+    "source_file",
+    "source_path",
+    "source_checksum",
+    "source_modified_at",
+    "ingested_at",
+    "execution_date",
+    "pipeline_id",
+    "batch_id",
+)
+
+ARTICLE_FIELDS = (
+    ("article_id", pa.string()),
+    ("title", pa.string()),
+    ("company_name", pa.string()),
+    ("published_date", pa.date32()),
+    ("original_published_date", pa.string()),
+    ("date_parse_status", pa.string()),
+    ("category", pa.string()),
+    ("original_category", pa.string()),
+    ("category_status", pa.string()),
+    ("arr_usd", pa.int64()),
+    ("original_revenue", pa.string()),
+    ("revenue_currency", pa.string()),
+    ("conversion_rate", pa.decimal128(18, 10)),
+    ("revenue_parse_status", pa.string()),
+    ("summary", pa.string()),
+    ("url", pa.string()),
+    ("author", pa.string()),
+    ("word_count", pa.string()),
+    ("is_ai_related", pa.bool_()),
+    ("source_file", pa.string()),
+    ("source_path", pa.string()),
+    ("source_checksum", pa.string()),
+    ("source_modified_at", pa.timestamp("us", tz="UTC")),
+    ("ingested_at", pa.timestamp("us", tz="UTC")),
+    ("execution_date", pa.date32()),
+    ("pipeline_id", pa.string()),
+    ("batch_id", pa.string()),
+    ("transform_pipeline_id", pa.string()),
+    ("transformed_at", pa.timestamp("us", tz="UTC")),
+)
+COMPANY_FIELDS = (
+    ("company_id", pa.string()),
+    ("company_name", pa.string()),
+    ("industry", pa.string()),
+    ("original_industry", pa.string()),
+    ("industry_status", pa.string()),
+    ("founded_year", pa.int64()),
+    ("headquarters", pa.string()),
+    ("employee_count", pa.int64()),
+    ("company_size_category", pa.string()),
+    ("is_public", pa.bool_()),
+    ("stock_ticker", pa.string()),
+    ("aliases", pa.string()),
+    ("source_file", pa.string()),
+    ("source_path", pa.string()),
+    ("source_checksum", pa.string()),
+    ("source_modified_at", pa.timestamp("us", tz="UTC")),
+    ("ingested_at", pa.timestamp("us", tz="UTC")),
+    ("execution_date", pa.date32()),
+    ("pipeline_id", pa.string()),
+    ("batch_id", pa.string()),
+    ("transform_pipeline_id", pa.string()),
+    ("transformed_at", pa.timestamp("us", tz="UTC")),
+)
+
+ARTICLE_COLUMNS = tuple(name for name, _dtype in ARTICLE_FIELDS)
+COMPANY_COLUMNS = tuple(name for name, _dtype in COMPANY_FIELDS)
