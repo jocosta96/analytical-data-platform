@@ -215,8 +215,7 @@ Suggested project structure:
 yipitdata-pipeline/
 │
 ├── dags/
-│   ├── yipitdata_articles.py
-│   └── yipitdata_companies.py
+│   └── yipitdata_pipeline.py
 │
 ├── src/analytical_data_platform/
 │   ├── contracts/
@@ -605,7 +604,7 @@ For each article:
 
 ### 8.1 DAG Design
 
-Create one DAG per dataset. The live DAGs are `yipitdata_articles` and `yipitdata_companies`. Each DAG orchestrates that dataset's use cases and does not contain business logic. The silver task depends on the bronze task. Do not add a layer DAG or a task that writes every dataset.
+The live DAG is `yipitdata_pipeline`. Task groups are `bronze`, `silver`, and `gold`. Each task calls one dataset job and does not contain business logic. Bronze tasks may run together. Silver companies finish before silver articles. Gold runs after silver, one warehouse task at a time. Do not add a task that writes every dataset.
 
 ### 8.2 Task Sequence
 

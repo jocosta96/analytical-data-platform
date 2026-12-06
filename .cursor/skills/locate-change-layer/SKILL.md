@@ -19,7 +19,7 @@ Read `.cursor/rules/project-standards.mdc` and `.cursor/rules/hexagonal-architec
    - `src/analytical_data_platform/jobs/` — one module per dataset job (`bronze_articles.py`, `bronze_companies.py`, `bronze_conversion_rates.py`, `silver_articles.py`, `silver_companies.py`)
    - `src/analytical_data_platform/schemas/` — source structure
    - `src/analytical_data_platform/lineage/` — OpenLineage asset names
-   - `dags/` — one DAG per dataset (`yipitdata_articles.py`, `yipitdata_companies.py`). Bronze then silver in that DAG. Shared settings are in `bronze_common.py`. Leave `hello_world_dag.py` as the smoke DAG.
+   - `dags/yipitdata_pipeline.py` — one DAG. Task groups are bronze, silver, and gold. Shared settings are in `bronze_common.py`. Leave `hello_world_dag.py` as the smoke DAG.
    - `tests/unit`, `tests/integration`, `tests/contract`
 3. When `context/architecture.md` or `context/techinical_requirements.md` (keep that filename) disagrees with the code, follow the code for paths and the requirements for behavior. Say that the docs disagree.
 4. Search for an existing job first. Each job writes one dataset: article bronze, company bronze, article silver, or company silver. `write_warehouse(path) -> stats` is not built yet.

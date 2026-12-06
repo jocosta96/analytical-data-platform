@@ -21,7 +21,7 @@ Output files for one execution date. The dataset comes before the date:
 - `data/10_bronze/companies/YYYY/MM/DD/companies.parquet`
 - `articles_rejects.parquet` and `companies_rejects.parquet` in that dataset's date folder when that source has rejected rows
 
-Airflow DAGs `yipitdata_articles` and `yipitdata_companies` each own one dataset. The bronze task runs first and the silver task depends on it. Each task receives `ds` and `run_id`, declares OpenLineage input and output `Asset`s, and returns paths and counts. Logical dataset names live in `analytical_data_platform.lineage.lineage_config`. The container reads files from `/opt/airflow/data` (`DATA_ROOT`).
+Airflow DAG `yipitdata_pipeline` runs every dataset. Task groups are `bronze`, `silver`, and `gold`. Each task calls one dataset job, receives `ds` and `run_id`, declares OpenLineage input and output `Asset`s, and returns paths and counts. Logical dataset names live in `analytical_data_platform.lineage.lineage_config`. The container reads files from `/opt/airflow/data` (`DATA_ROOT`).
 
 Bronze Parquet is written with an explicit Arrow schema and no Pandas schema metadata.
 
@@ -40,7 +40,7 @@ uv run python -m analytical_data_platform.jobs.bronze_companies --date 2026-12-0
 
 The business key is `article_id` for articles and `company_id` for companies. Running the same day again replaces those keys. A later day adds new keys and updates keys that appear again. `SELECT * FROM articles` returns every stored day.
 
-`show_frames` defaults to false. When true, that dataset's engine logs the full DataFrame after each of its blocks. Regular loads leave the flag false. Each dataset DAG exposes the same flag and defaults it to false.
+`show_frames` defaults to false. When true, that dataset's engine logs the full DataFrame after each of its blocks. Regular loads leave the flag false. The pipeline DAG exposes the same flag and defaults it to false.
 
 Run one dataset locally from the repository root:
 
@@ -65,7 +65,7 @@ Each gold job writes one dataset into `data/30_gold/warehouse.duckdb` and a CSV 
 
 `dim_company` is one row per silver company. `dim_article` is one row per silver article, including invalid ARR, with the company match, age, and size. `fact_arr_observation` keeps one row per valid ARR. `latest_company_arr` and `quarterly_company_arr` pick the latest observation date, not the maximum or the sum. `article_embeddings` stores one `FLOAT[384]` vector per article and model version and skips regeneration when the title, summary, and model version are unchanged. `ai_articles_enriched.csv` is a separate export: category or industry is `AI_ML`, the publication date is in 2022–2024, and ARR is valid and greater than 50 million USD.
 
-The company dimension is the last task in `yipitdata_companies`. The other datasets have their own DAGs and run in order: article dimension, ARR observations, embeddings, then the AI export. Those DAGs are scheduled on the previous dataset's asset so two tasks do not write the warehouse file together.
+Inside `yipitdata_pipeline`, bronze tasks can run together. Silver companies finish before silver articles, because both write `silver.duckdb`. Gold then runs in order: company dimension, article dimension, ARR observations, embeddings, and the AI export. Those tasks write or read `warehouse.duckdb` one at a time.
 
 ```bash
 uv run python -m analytical_data_platform.jobs.gold_companies --date 2026-12-05

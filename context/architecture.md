@@ -174,7 +174,7 @@ The result carries:
 - reject path when malformed records were written, otherwise none
 - record count and reject count
 
-`run_bronze_articles_ingest` and `run_bronze_companies_ingest` each call the engine for one source file. The DAGs are `yipitdata_articles` and `yipitdata_companies`. In each DAG the silver task depends on the bronze task.
+`run_bronze_articles_ingest` and `run_bronze_companies_ingest` each call the engine for one source file. The DAG is `yipitdata_pipeline`. Silver companies finish before silver articles.
 
 A file that does not match its structural contract raises `SourceStructureError` and does not write that file's Parquet. A malformed record is written to the reject Parquet. Valid rows are still written to bronze.
 
@@ -566,7 +566,7 @@ For the current dataset, exact similarity calculation is sufficient. DuckDB VSS/
 
 ## 7.1 DAG
 
-One DAG owns one dataset. The live DAGs are `yipitdata_articles` and `yipitdata_companies`. In each DAG the silver task depends on the bronze task. Later warehouse, semantic, and export stages are further tasks on the dataset they write. Do not add one DAG for a layer or one task that writes every dataset.
+The live DAG is `yipitdata_pipeline`, with bronze, silver, and gold task groups. Each task writes one dataset. Silver companies finish before silver articles. Gold tasks run one after another. Do not add one task that writes every dataset.
 
 Suggested execution sequence inside a dataset DAG:
 
@@ -884,8 +884,7 @@ yipitdata-arr-pipeline/
 │   └── quality/
 │
 ├── dags/
-│   ├── yipitdata_articles.py
-│   └── yipitdata_companies.py
+│   └── yipitdata_pipeline.py
 │
 ├── src/
 │   └── yipitdata/

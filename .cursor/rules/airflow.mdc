@@ -10,8 +10,8 @@ alwaysApply: false
 - DAGs must orchestrate application use cases.
 - Never implement business logic directly inside DAG definitions.
 - Keep DAG files lightweight.
-- One DAG owns one dataset. Chain that dataset's stages. The silver task depends on the bronze task.
-- Do not add a DAG for a whole layer.
+- `yipitdata_pipeline` is the pipeline DAG. Use task groups named bronze, silver, and gold. Each task calls one dataset job.
+- Chain tasks that write the same DuckDB file. Do not add another pipeline DAG.
 - Use TaskGroups to organize logical stages.
 - Define explicit task dependencies.
 - Use XCom only for small metadata and references.

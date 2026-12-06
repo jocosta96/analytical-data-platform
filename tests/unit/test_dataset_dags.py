@@ -1,11 +1,5 @@
 from bronze_common import BRONZE_DAG_START_DATE
-from yipitdata_ai_articles import yipitdata_ai_articles
-from yipitdata_arr_observations import yipitdata_arr_observations
-from yipitdata_article_embeddings import yipitdata_article_embeddings
-from yipitdata_articles import yipitdata_articles
-from yipitdata_companies import yipitdata_companies
-from yipitdata_conversion_rates import yipitdata_conversion_rates
-from yipitdata_dim_article import yipitdata_dim_article
+from yipitdata_pipeline import yipitdata_pipeline
 
 from analytical_data_platform.lineage.lineage_config import (
     BRONZE_ARTICLES,
@@ -26,93 +20,68 @@ from analytical_data_platform.lineage.lineage_config import (
 )
 
 
-def test_articles_dag_runs_bronze_then_silver() -> None:
-    dag = yipitdata_articles()
+def test_pipeline_dag_groups_tasks_and_serializes_duckdb_writers() -> None:
+    dag = yipitdata_pipeline()
 
-    assert dag.dag_id == "yipitdata_articles"
+    assert dag.dag_id == "yipitdata_pipeline"
     assert dag.schedule == "@daily"
     assert dag.catchup is False
+    assert dag.max_active_runs == 1
     assert dag.start_date == BRONZE_DAG_START_DATE
     assert (
         dag.params["show_frames"] is False or dag.params["show_frames"].value is False
     )
+    assert set(dag.task_group_dict) >= {"bronze", "silver", "gold"}
 
-    bronze = dag.get_task("ingest_articles")
-    silver = dag.get_task("transform_articles")
-    assert silver in bronze.downstream_list
-    assert RAW_TECH_NEWS_CSV in bronze.inlets
-    assert BRONZE_ARTICLES in bronze.outlets
-    assert BRONZE_ARTICLES in silver.inlets
-    assert BRONZE_CONVERSION_RATES in silver.inlets
-    assert BRONZE_COMPANIES not in silver.inlets
-    assert SILVER_ARTICLES in silver.outlets
+    rates = dag.get_task("bronze.ingest_conversion_rates")
+    articles = dag.get_task("bronze.ingest_articles")
+    companies = dag.get_task("bronze.ingest_companies")
+    silver_companies = dag.get_task("silver.transform_companies")
+    silver_articles = dag.get_task("silver.transform_articles")
+    dim_company = dag.get_task("gold.load_dim_company")
+    dim_article = dag.get_task("gold.load_dim_article")
+    arr = dag.get_task("gold.load_arr_observations")
+    embeddings = dag.get_task("gold.generate_article_embeddings")
+    ai_export = dag.get_task("gold.export_ai_articles")
 
+    assert articles not in companies.downstream_list
+    assert companies not in articles.downstream_list
+    assert rates not in articles.downstream_list
+    assert silver_companies in companies.downstream_list
+    assert silver_articles in articles.downstream_list
+    assert silver_articles in rates.downstream_list
+    assert silver_articles in silver_companies.downstream_list
+    assert dim_company in silver_articles.downstream_list
+    assert dim_article in dim_company.downstream_list
+    assert arr in dim_article.downstream_list
+    assert embeddings in arr.downstream_list
+    assert ai_export in embeddings.downstream_list
 
-def test_companies_dag_runs_bronze_then_silver() -> None:
-    dag = yipitdata_companies()
-
-    assert dag.dag_id == "yipitdata_companies"
-    assert dag.schedule == "@daily"
-    assert dag.catchup is False
-    assert dag.start_date == BRONZE_DAG_START_DATE
-
-    bronze = dag.get_task("ingest_companies")
-    silver = dag.get_task("transform_companies")
-    gold = dag.get_task("load_dim_company")
-    assert silver in bronze.downstream_list
-    assert gold in silver.downstream_list
-    assert RAW_COMPANY_METADATA_JSON in bronze.inlets
-    assert BRONZE_COMPANIES in bronze.outlets
-    assert BRONZE_COMPANIES in silver.inlets
-    assert SILVER_COMPANIES in silver.outlets
-    assert SILVER_COMPANIES in gold.inlets
-    assert GOLD_DIM_COMPANY in gold.outlets
-
-
-def test_conversion_rates_dag_ingests_bronze_only() -> None:
-    dag = yipitdata_conversion_rates()
-
-    assert dag.dag_id == "yipitdata_conversion_rates"
-    assert dag.schedule == "@daily"
-    assert dag.catchup is False
-    assert dag.start_date == BRONZE_DAG_START_DATE
-
-    bronze = dag.get_task("ingest_conversion_rates")
-    assert RAW_CONVERSION_RATES_JSON in bronze.inlets
-    assert BRONZE_CONVERSION_RATES in bronze.outlets
-
-
-def test_gold_dags_write_the_warehouse_one_dataset_at_a_time() -> None:
-    article = yipitdata_dim_article()
-    arr = yipitdata_arr_observations()
-    embeddings = yipitdata_article_embeddings()
-    ai_export = yipitdata_ai_articles()
-
-    article_task = article.get_task("load_dim_article")
-    arr_task = arr.get_task("load_arr_observations")
-    embedding_task = embeddings.get_task("generate_article_embeddings")
-    export_task = ai_export.get_task("export_ai_articles")
-
-    assert article.dag_id == "yipitdata_dim_article"
-    assert arr.dag_id == "yipitdata_arr_observations"
-    assert embeddings.dag_id == "yipitdata_article_embeddings"
-    assert ai_export.dag_id == "yipitdata_ai_articles"
-    assert SILVER_ARTICLES in article_task.inlets
-    assert GOLD_DIM_COMPANY in article_task.inlets
-    assert GOLD_DIM_ARTICLE in article_task.outlets
-    assert GOLD_DIM_ARTICLE in arr_task.inlets
-    assert GOLD_FACT_ARR_OBSERVATION in arr_task.outlets
-    assert GOLD_LATEST_ARR in arr_task.outlets
-    assert GOLD_QUARTERLY_ARR in arr_task.outlets
-    assert SILVER_ARTICLES in embedding_task.inlets
-    assert GOLD_FACT_ARR_OBSERVATION in embedding_task.inlets
-    assert GOLD_ARTICLE_EMBEDDINGS in embedding_task.outlets
-    assert GOLD_ARTICLE_EMBEDDINGS in export_task.inlets
-    assert GOLD_DIM_ARTICLE in export_task.inlets
-    assert GOLD_DIM_COMPANY in export_task.inlets
-    assert GOLD_AI_ARTICLES in export_task.outlets
-    assert article_task.downstream_list == []
-    assert len(article.tasks) == 1
-    assert len(arr.tasks) == 1
-    assert len(embeddings.tasks) == 1
-    assert len(ai_export.tasks) == 1
+    assert RAW_CONVERSION_RATES_JSON in rates.inlets
+    assert BRONZE_CONVERSION_RATES in rates.outlets
+    assert RAW_TECH_NEWS_CSV in articles.inlets
+    assert BRONZE_ARTICLES in articles.outlets
+    assert RAW_COMPANY_METADATA_JSON in companies.inlets
+    assert BRONZE_COMPANIES in companies.outlets
+    assert BRONZE_COMPANIES in silver_companies.inlets
+    assert SILVER_COMPANIES in silver_companies.outlets
+    assert BRONZE_ARTICLES in silver_articles.inlets
+    assert BRONZE_CONVERSION_RATES in silver_articles.inlets
+    assert BRONZE_COMPANIES not in silver_articles.inlets
+    assert SILVER_ARTICLES in silver_articles.outlets
+    assert SILVER_COMPANIES in dim_company.inlets
+    assert GOLD_DIM_COMPANY in dim_company.outlets
+    assert SILVER_ARTICLES in dim_article.inlets
+    assert GOLD_DIM_COMPANY in dim_article.inlets
+    assert GOLD_DIM_ARTICLE in dim_article.outlets
+    assert GOLD_DIM_ARTICLE in arr.inlets
+    assert GOLD_FACT_ARR_OBSERVATION in arr.outlets
+    assert GOLD_LATEST_ARR in arr.outlets
+    assert GOLD_QUARTERLY_ARR in arr.outlets
+    assert SILVER_ARTICLES in embeddings.inlets
+    assert GOLD_FACT_ARR_OBSERVATION in embeddings.inlets
+    assert GOLD_ARTICLE_EMBEDDINGS in embeddings.outlets
+    assert GOLD_DIM_ARTICLE in ai_export.inlets
+    assert GOLD_DIM_COMPANY in ai_export.inlets
+    assert GOLD_ARTICLE_EMBEDDINGS in ai_export.inlets
+    assert GOLD_AI_ARTICLES in ai_export.outlets
