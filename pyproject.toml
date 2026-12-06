@@ -1,0 +1,28 @@
+[project]
+name = "analytical-data-platform"
+version = "0.1.0"
+description = "Analytical data platform orchestrated with Apache Airflow and OpenLineage"
+readme = "README.md"
+authors = [
+    { name = "jocosta96", email = "jeferson.o.costa@outlook.com" }
+]
+requires-python = "==3.11.*"
+dependencies = [
+    "apache-airflow[postgres]==3.4.0",
+    "apache-airflow-providers-openlineage==2.21.1",
+    "sentence-transformers",
+]
+
+[project.scripts]
+analytical-data-platform = "analytical_data_platform:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]
