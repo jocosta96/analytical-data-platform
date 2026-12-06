@@ -1,12 +1,16 @@
 """Bronze ingestion DAG for company metadata."""
 
 from airflow.sdk import dag, task
+from bronze_common import (
+    BRONZE_DAG_DEFAULT_ARGS,
+    BRONZE_DAG_START_DATE,
+    bronze_data_root,
+)
 
 from analytical_data_platform.lineage.lineage_config import (
     BRONZE_COMPANIES,
     RAW_COMPANY_METADATA_JSON,
 )
-from bronze_common import BRONZE_DAG_DEFAULT_ARGS, BRONZE_DAG_START_DATE, bronze_data_root
 
 
 @dag(

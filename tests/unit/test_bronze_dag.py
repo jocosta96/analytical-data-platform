@@ -1,12 +1,13 @@
+from bronze_common import BRONZE_DAG_START_DATE
+from yipitdata_bronze_articles import yipitdata_bronze_articles
+from yipitdata_bronze_companies import yipitdata_bronze_companies
+
 from analytical_data_platform.lineage.lineage_config import (
     BRONZE_ARTICLES,
     BRONZE_COMPANIES,
     RAW_COMPANY_METADATA_JSON,
     RAW_TECH_NEWS_CSV,
 )
-from bronze_common import BRONZE_DAG_START_DATE
-from yipitdata_bronze_articles import yipitdata_bronze_articles
-from yipitdata_bronze_companies import yipitdata_bronze_companies
 
 
 def test_articles_bronze_dag_schedule_and_lineage() -> None:
