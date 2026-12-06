@@ -38,4 +38,6 @@ Do not introduce Spark, Delta Lake, S3, or replacement technologies without expl
 
 ### Architectural principles
 
-- Follow Hexagonal Architecture in `data_platform_core`: domain, application, ports, adapters, and
+- Pipeline jobs return paths, counts, and checksums. Callers do not receive rows.
+- Pandas is the current engine and stays inside the job implementation. A later engine implements the same job.
+- Business rules on single values stay ordinary functions. The engine calls them.
