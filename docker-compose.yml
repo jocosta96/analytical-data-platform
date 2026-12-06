@@ -2,143 +2,314 @@ x-airflow-common: &airflow-common
   build:
     context: .
     dockerfile: Dockerfile
+
   image: analytical-data-platform:latest
+
   environment: &airflow-common-env
+    # Python
+    PYTHONPATH: /opt/airflow/src
+
+    # Airflow core
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
-    # Airflow 3.4 API Server / Auth settings
-    AIRFLOW__API__AUTH_BACKENDS: "airflow.api.auth.backend.session"
+
+    # Airflow metadata database
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+
+    # Airflow 3 authentication
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
+    AIRFLOW__API_AUTH__JWT_ISSUER: analytical-data-platform
     AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY}
+
+    # Airflow 3 execution API
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow-apiserver:8080/execution/"
-    # OpenLineage -> Marquez integration
+
+    # Scheduler health check
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+
+    # OpenLineage
     AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "http", "url": "http://marquez-api:5000", "endpoint": "api/v1/lineage"}'
-    AIRFLOW__OPENLINEAGE__NAMESPACE: ${OPENLINEAGE_NAMESPACE}
+    AIRFLOW__OPENLINEAGE__NAMESPACE: ${OPENLINEAGE_NAMESPACE:-analytical-data-platform}
+
   volumes:
     - ./dags:/opt/airflow/dags
     - ./src:/opt/airflow/src
     - airflow-logs:/opt/airflow/logs
+
+  user: "${AIRFLOW_UID:-50000}:0"
+
   depends_on:
     postgres:
       condition: service_healthy
-    marquez-api:
-      condition: service_healthy
+
 
 services:
+
   # ============================================================
-  # Databases (Airflow Metadata + Marquez Lineage)
+  # PostgreSQL - Airflow Metadata + Marquez
   # ============================================================
+
   postgres:
     image: postgres:16-alpine
+
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+
     volumes:
       - postgres-db-volume:/var/lib/postgresql/data
+
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}
       interval: 5s
-      retries: 5
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+    restart: unless-stopped
+
+
+  # ============================================================
+  # Create Marquez database
+  # ============================================================
 
   postgres-init:
     image: postgres:16-alpine
+
     depends_on:
       postgres:
         condition: service_healthy
+
     environment:
       PGHOST: postgres
+      PGPORT: 5432
       PGUSER: ${POSTGRES_USER}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: postgres
+
     entrypoint: ["/bin/sh", "-c"]
+
     command:
-      - >
-        psql -tc "SELECT 1 FROM pg_database WHERE datname = 'marquez'" | grep -q 1 ||
-        psql -c "CREATE DATABASE marquez;"
+      - |
+        set -e
+
+        if ! psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'marquez'" | grep -q 1; then
+          echo "Creating Marquez database..."
+          psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE marquez;"
+        else
+          echo "Marquez database already exists."
+        fi
+
     restart: "no"
 
+
+  # ============================================================
+  # Marquez - OpenLineage Backend
+  # ============================================================
+
   marquez-api:
-    image: marquezproject/marquez:latest
+    image: marquezproject/marquez:${MARQUEZ_VERSION:-0.51.1}
+
     environment:
       MARQUEZ_PORT: 5000
       MARQUEZ_ADMIN_PORT: 5001
+
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: marquez
-      JAVA_OPTS: "-Ddw.db.user=${POSTGRES_USER} -Ddw.db.password=${POSTGRES_PASSWORD}"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
     ports:
       - "${MARQUEZ_API_PORT:-5000}:5000"
       - "${MARQUEZ_ADMIN_PORT:-5001}:5001"
+
     depends_on:
       postgres-init:
         condition: service_completed_successfully
+
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5001/healthcheck"]
+      test:
+        - CMD
+        - curl
+        - -f
+        - http://localhost:5001/healthcheck
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 30s
+
+    restart: unless-stopped
+
 
   marquez-web:
-    image: marquezproject/marquez-web:latest
+    image: marquezproject/marquez-web:${MARQUEZ_VERSION:-0.51.1}
+
     environment:
       MARQUEZ_HOST: marquez-api
       MARQUEZ_PORT: 5000
       WEB_PORT: 3000
+
     ports:
       - "${MARQUEZ_WEB_PORT:-3000}:3000"
+
     depends_on:
       marquez-api:
         condition: service_healthy
 
+    restart: unless-stopped
+
+
   # ============================================================
-  # Apache Airflow 3.4 Services
+  # Airflow Initialization
   # ============================================================
+
   airflow-init:
     <<: *airflow-common
+
     entrypoint: /bin/bash
+
     command:
       - -c
       - |
+        set -e
+
+        echo "Migrating Airflow database..."
         airflow db migrate
-        airflow users create \
-          --username "${AIRFLOW_ADMIN_USER}" \
-          --firstname Admin \
-          --lastname User \
-          --role Admin \
-          --email "${AIRFLOW_ADMIN_EMAIL}" \
-          --password "${AIRFLOW_ADMIN_PASSWORD}" || true
+
+        echo "Checking Airflow administrator..."
+
+        if ! airflow users list | grep -Fq "${AIRFLOW_ADMIN_USER}"; then
+          airflow users create \
+            --username "${AIRFLOW_ADMIN_USER}" \
+            --firstname Admin \
+            --lastname User \
+            --role Admin \
+            --email "${AIRFLOW_ADMIN_EMAIL}" \
+            --password "${AIRFLOW_ADMIN_PASSWORD}"
+        else
+          echo "Administrator already exists."
+        fi
+
+        echo "Airflow initialization completed."
+
     restart: "no"
+
+
+  # ============================================================
+  # Airflow API Server
+  # ============================================================
 
   airflow-apiserver:
     <<: *airflow-common
+
     command: api-server
+
     ports:
       - "${AIRFLOW_WEB_PORT:-8080}:8080"
+
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      test:
+        - CMD
+        - curl
+        - --fail
+        - http://localhost:8080/api/v2/monitor/health
       interval: 10s
       timeout: 10s
       retries: 5
+      start_period: 30s
+
     depends_on:
       airflow-init:
         condition: service_completed_successfully
+
+    restart: unless-stopped
+
+
+  # ============================================================
+  # Airflow Scheduler
+  # ============================================================
 
   airflow-scheduler:
     <<: *airflow-common
+
     command: scheduler
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
     depends_on:
       airflow-init:
         condition: service_completed_successfully
 
+    restart: unless-stopped
+
+
+  # ============================================================
+  # Airflow DAG Processor
+  # ============================================================
+
   airflow-dag-processor:
     <<: *airflow-common
+
     command: dag-processor
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
     depends_on:
       airflow-init:
         condition: service_completed_successfully
+
+    restart: unless-stopped
+
+
+  # ============================================================
+  # Airflow Triggerer
+  # ============================================================
+
+  airflow-triggerer:
+    <<: *airflow-common
+
+    command: triggerer
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - airflow jobs check --job-type TriggererJob --hostname "$${HOSTNAME}"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
+
+# ==============================================================
+# Persistent Volumes
+# ==============================================================
 
 volumes:
   postgres-db-volume:
