@@ -41,15 +41,6 @@ class IngestStats:
     reject_count: int
 
 
-@dataclass(frozen=True)
-class BatchIngestResult:
-    """Bronze stats for the article and company sources of one batch."""
-
-    batch_id: str
-    articles: IngestStats
-    companies: IngestStats
-
-
 class BronzeIngest(ABC):
     """Read a source file and write its bronze Parquet dataset."""
 

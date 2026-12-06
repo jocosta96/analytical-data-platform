@@ -1,0 +1,23 @@
+---
+description: One pipeline job and one Airflow DAG per dataset.
+alwaysApply: true
+---
+
+# One dataset per job and DAG
+
+A dataset is one business entity, such as articles or companies.
+
+- A job reads its inputs, writes that one dataset, and returns stats for that dataset.
+- A job may read another dataset as an input. It must not write that other dataset.
+- Do not add a job, use case, or function that ingests or transforms every dataset in one call.
+- One Airflow DAG owns one dataset. Its tasks are the stages for that dataset. The silver task depends on the bronze task in that DAG.
+- Do not add a DAG whose purpose is a layer, such as all bronze datasets or all silver datasets.
+- Quality reports produced while building a dataset stay with that dataset's job.
+
+```python
+# Bad: one call writes articles and companies
+ingest_all(articles_source, companies_source)
+
+# Good: the articles DAG ingests articles, then transforms articles
+ingest_articles() >> transform_articles()
+```

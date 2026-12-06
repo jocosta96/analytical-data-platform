@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-FieldType = Literal["string", "integer", "boolean", "string_or_null"]
+FieldType = Literal["string", "integer", "boolean", "string_or_null", "number"]
 
 
 @dataclass(frozen=True)
@@ -64,9 +64,20 @@ COMPANIES = SourceSchema(
     ),
 )
 
+CONVERSION_RATES = SourceSchema(
+    name="conversion_rates",
+    source_format="json",
+    key_field="rate_pair",
+    fields=(
+        FieldSpec("dividend", value_type="number", allow_blank=False),
+        FieldSpec("divisor", value_type="number", allow_blank=False),
+    ),
+)
+
 SOURCE_SCHEMAS: dict[str, SourceSchema] = {
     ARTICLES.name: ARTICLES,
     COMPANIES.name: COMPANIES,
+    CONVERSION_RATES.name: CONVERSION_RATES,
 }
 
 

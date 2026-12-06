@@ -74,6 +74,7 @@ def test_ingest_csv_preserves_text_and_writes_lineage(tmp_path: Path) -> None:
     assert table.column("source_modified_at").to_pylist()[0] == modified
     assert table.column("source_checksum").to_pylist()[0] == stats.source_checksum
     assert not hasattr(stats, "records")
+    assert pq.read_schema(bronze).metadata is None
 
 
 def test_ingest_csv_keeps_extra_columns(tmp_path: Path) -> None:
@@ -179,6 +180,25 @@ def test_ingest_json_fails_for_array_and_writes_nothing(tmp_path: Path) -> None:
         _engine().ingest(_request(source, "companies", bronze))
 
     assert not bronze.exists()
+
+
+def test_ingest_conversion_rates_json_writes_pairs(tmp_path: Path) -> None:
+    payload = {
+        "USD_USD": {"dividend": 1.0, "divisor": 1.0},
+        "EUR_USD": {"dividend": 1.10, "divisor": 1.0},
+        "GBP_USD": {"dividend": 1.27, "divisor": 1.0},
+        "JPY_USD": {"dividend": 1.0, "divisor": 150.0},
+    }
+    source = _write(tmp_path / "conversion_rates.json", json.dumps(payload))
+    bronze = tmp_path / "conversion_rates.parquet"
+
+    stats = _engine().ingest(_request(source, "conversion_rates", bronze))
+
+    assert stats.record_count == 4
+    table = pq.read_table(bronze)
+    pairs = table.column("rate_pair").to_pylist()
+    assert set(pairs) == {"USD_USD", "EUR_USD", "GBP_USD", "JPY_USD"}
+    assert table.column("dividend").to_pylist()[1] == 1.1
 
 
 def test_ingest_empty_json_object_writes_empty_bronze(tmp_path: Path) -> None:

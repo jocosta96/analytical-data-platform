@@ -17,4 +17,5 @@ Commands come from `README.md`, `pyproject.toml`, and `.github/workflows/ci-cd.y
 3. Test with `uv run pytest`. Narrow to `tests/unit`, `tests/contract`, or `tests/integration`. CI coverage is `uv run pytest --cov=src --cov-report=xml`. Pytest already puts `dags` on `pythonpath`.
 4. Do not change or delete tests to get a green run.
 5. Start the stack with `docker compose up --build`. Airflow is `http://localhost:8080` (credentials in `.env`). Marquez is `http://localhost:3000`. `dags/` and `src/` are bind-mounted; the library is installed editable.
-6. Bronze DAGs are `yipitdata_bronze_articles` and `yipitdata_bronze_companies`. Inside the container, `DATA_ROOT` defaults to `/opt/airflow/data`.
+6. Dataset DAGs are `yipitdata_articles` and `yipitdata_companies`. Each runs bronze, then silver. Inside the container, `DATA_ROOT` defaults to `/opt/airflow/data`.
+7. Run one job file locally. The module name is the dataset: `bronze_articles`, `bronze_companies`, `bronze_conversion_rates`, `silver_articles`, or `silver_companies`. Pass `--date YYYY-MM-DD`, or omit it to use today UTC. Add `--show-frames` only on a silver command when the frames should be logged. Article silver needs bronze conversion rates for the same date; ingest rates before `silver_articles`. Do not add a command that chooses the dataset with a flag or writes every dataset.

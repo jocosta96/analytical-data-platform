@@ -11,7 +11,7 @@ Required cases and the ban on weakening tests are in `.cursor/rules/testing.mdc`
 
 ## Steps
 
-1. Put interface checks in `tests/contract/`. Keep single-value rule tests in `tests/unit/`. Keep filesystem and DAG wiring in `tests/integration/` and `tests/unit/test_bronze_dag.py`.
+1. Put interface checks in `tests/contract/`. Keep single-value rule tests in `tests/unit/`. Keep filesystem and DAG wiring in `tests/integration/` and `tests/unit/test_dataset_dags.py`.
 2. Build the request with a fixed clock so timestamps do not drift.
 3. Assert the return value is stats: counts, paths, SHA-256. Assert the stats object has no records attribute.
 4. Read the Parquet with PyArrow. Check preserved source text, schema, and lineage columns (`batch_id`, `pipeline_id`, `execution_date`, `source_checksum`, `source_path`, `source_modified_at`).

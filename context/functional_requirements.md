@@ -86,14 +86,7 @@ Supported representations include:
 - `¥150B`
 - Revenue ranges such as `$10M-$20M`
 
-Currency conversion rates:
-
-| Currency | Conversion to USD |
-|---|---:|
-| USD | 1.00 |
-| EUR | 1.10 |
-| GBP | 1.27 |
-| JPY | 1 / 150 |
+Currency conversion rates come from the daily `conversion_rates.json` file. Bronze stores one row per pair with `rate_pair`, `dividend`, and `divisor`. Article silver converts to USD using `dividend / divisor` (for example `EUR_USD` with dividend `1.10` and divisor `1.00`, and `JPY_USD` with dividend `1.00` and divisor `150.00`).
 
 Business rules:
 
@@ -137,13 +130,17 @@ Supported input formats include:
 
 Business rules:
 
-1. Normalize valid dates to ISO format.
+1. Normalize valid dates to a date.
 2. Preserve the original date value.
-3. Derive publication year, quarter, and month.
-4. Identify invalid or missing dates.
-5. Define an explicit policy for ambiguous numeric dates.
+3. Identify invalid or missing dates.
+4. Leave year, quarter, and month to `dim_date`.
 
-For ambiguous values such as `04/05/2024`, the system must use a documented format policy or flag the value for review. It must not silently assume a date interpretation.
+Date policy:
+
+- Try `YYYY-MM-DD` first.
+- Parse remaining non-blank values with day first (`DD/MM/YYYY`), so `06/12/2026` is 6 December 2026 and `04/05/2024` is 4 May 2024.
+- A slash date that cannot be a day-first date may still resolve when only the other reading is a real date, so `03/15/2024` is 15 March 2024.
+- Blank values are `MISSING`. A non-blank value that does not parse, such as `2024-02-31`, is `INVALID`.
 
 ### FR-004 — Category Normalization
 
@@ -168,6 +165,8 @@ Requirements:
 - Identify categories that do not match the taxonomy.
 
 ### FR-005 — Company Identification and Resolution
+
+The star schema joins bronze articles to bronze companies. Silver does not perform that join. Silver articles keep the company name from the article file.
 
 The system must associate articles with canonical companies from the metadata source.
 
@@ -198,6 +197,8 @@ Requirements:
 
 ### FR-006 — Company Enrichment
 
+The star schema applies this enrichment when it joins bronze articles to bronze companies. Silver articles do not receive company attributes.
+
 For successfully matched companies, enrich article records with:
 
 - Industry.
@@ -223,9 +224,13 @@ If the founding year is unavailable or the article predates the founding year, c
 | 10,000–30,000 | Medium |
 | > 30,000 | Large |
 
-Missing employee counts must produce a NULL classification.
+Missing employee counts must produce a NULL classification. `COMPANY_SIZE_BANDS` uses inclusive `min_employees` and `max_employees` on every row. Counts above the Large row’s upper sentinel are treated as data errors and also produce NULL.
+
+Companies silver stores `company_size_category` on each company row using the same bands.
 
 ### FR-007 — AI-Related Article Identification
+
+Silver marks an article from its category alone. The star schema also uses the matched company industry.
 
 The system must identify AI-related records using both article category and company industry.
 
