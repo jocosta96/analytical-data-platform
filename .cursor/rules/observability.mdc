@@ -1,0 +1,27 @@
+---
+description: Logging, monitoring, data lineage, and pipeline observability standards.
+globs: "**/*.py"
+alwaysApply: false
+---
+
+# Observability Standards
+
+- Use structured logging.
+- Include batch_id and run_id where applicable.
+- Log processing counts and validation results.
+- Do not log credentials or sensitive information.
+- Record rejected records and reasons.
+- Record pipeline execution status.
+- Preserve source-to-output traceability.
+
+OpenLineage:
+
+- Declare logical input datasets.
+- Declare logical output datasets.
+- Record dataset dependencies.
+- Associate events with pipeline executions.
+- Use explicit instrumentation for custom Python transformations when necessary.
+
+Marquez is the lineage backend.
+
+Do not assume automatic column-level lineage for arbitrary Pandas or DuckDB operations.

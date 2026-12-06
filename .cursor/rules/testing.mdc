@@ -1,0 +1,33 @@
+---
+description: Testing conventions for unit, integration, contract, and end-to-end tests.
+globs: "tests/**/*.py"
+alwaysApply: false
+---
+
+# Testing Standards
+
+Use Pytest.
+
+Testing layers:
+
+1. Unit tests for domain logic.
+2. Integration tests for infrastructure adapters.
+3. Contract tests for interchangeable adapters.
+4. End-to-end tests for complete pipeline execution.
+
+Requirements:
+
+- Test valid and invalid revenue values.
+- Test currency conversion and ranges.
+- Test ambiguous and invalid dates.
+- Test company matching thresholds.
+- Test AI article filtering.
+- Test missing ARR behavior.
+- Test deterministic identifiers.
+- Test idempotent execution.
+- Test warehouse upserts.
+- Test embedding generation and similarity ranking.
+
+When introducing a new adapter, implement contract tests to verify compatibility with its interface.
+
+Never modify or remove tests simply to make an implementation pass.

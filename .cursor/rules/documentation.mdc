@@ -1,0 +1,23 @@
+---
+description: Documentation standards for architecture, requirements, and implementation guides.
+globs: "**/*.md"
+alwaysApply: false
+---
+
+# Documentation Standards
+
+- Keep documentation aligned with the actual implementation.
+- Document architectural decisions and their rationale.
+- Document public interfaces.
+- Include examples for complex functionality.
+- Document configuration options.
+- Document environment variables.
+- Include execution and testing instructions.
+- Update documentation when changing interfaces or business rules.
+
+Maintain consistency between:
+- Functional requirements.
+- Technical requirements.
+- Architecture documentation.
+- README.
+- Actual implementation.

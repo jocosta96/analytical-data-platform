@@ -1,0 +1,38 @@
+---
+description: Data engineering standards for ingestion, transformation, enrichment, and validation.
+globs: "**/*.py"
+alwaysApply: false
+---
+
+# Data Engineering Standards
+
+- Separate ingestion, transformation, validation, and persistence.
+- Keep transformations deterministic.
+- Preserve original source values.
+- Never silently convert invalid values into valid values.
+- Represent missing financial values as NULL, not zero.
+- Use explicit data quality statuses.
+- Make transformation functions independently testable.
+- Avoid unnecessary DataFrame copies.
+- Avoid row-by-row processing when vectorized operations are practical.
+- Keep business rules independent of the processing engine.
+- Use explicit schemas for persisted datasets.
+- Preserve source identifiers and lineage metadata.
+
+Revenue parsing must:
+- Support currency symbols and codes.
+- Support magnitude suffixes.
+- Support ranges.
+- Apply configured exchange rates.
+- Return structured parsing results.
+
+Date parsing must:
+- Support documented formats.
+- Handle ambiguous dates explicitly.
+- Preserve original values.
+
+Company resolution must:
+- Prioritize exact matches and explicit aliases.
+- Use fuzzy matching only when appropriate.
+- Return confidence scores and matching statuses.
+- Never silently resolve ambiguous matches.
