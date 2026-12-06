@@ -7,6 +7,7 @@ append a second copy.
 
 import hashlib
 import io
+import re
 from datetime import date
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from analytical_data_platform.errors import SilverInputError
 _ARTICLES = "articles"
 _COMPANIES = "companies"
 _TABLES = frozenset({_ARTICLES, _COMPANIES})
+_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def write_articles(
@@ -139,13 +141,25 @@ def _insert_incoming(table: str) -> str:
     return statements[table]
 
 
+def _quote_identifier(identifier: str) -> str:
+    """Validate and double-quote a SQL identifier to prevent injection."""
+    if not _IDENTIFIER_PATTERN.fullmatch(identifier):
+        raise ValueError(f"Invalid SQL identifier: {identifier!r}")
+    return f'"{identifier}"'
+
+
 def _ensure_table(
     connection: duckdb.DuckDBPyConnection,
     table: str,
     fields: tuple[tuple[str, pa.DataType], ...],
     key: str,
 ) -> None:
+    if table not in _TABLES:
+        raise ValueError(f"Unknown silver table {table!r}.")
     expected = [name for name, _dtype in fields]
+    if key not in expected:
+        raise ValueError(f"Primary key {key!r} is missing from table fields.")
+
     rows = connection.execute(
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_name = ? ORDER BY ordinal_position",
@@ -154,9 +168,17 @@ def _ensure_table(
     existing = [row[0] for row in rows]
     if existing and existing != expected:
         connection.execute(_drop_table(table))
-    columns = ", ".join(f"{name} {_sql_type(dtype)}" for name, dtype in fields)
-    statement = f"CREATE TABLE IF NOT EXISTS {table} ({columns}, PRIMARY KEY ({key}))"
-    connection.execute(statement)
+
+    safe_table = _quote_identifier(table)
+    safe_key = _quote_identifier(key)
+    columns = ", ".join(
+        f"{_quote_identifier(name)} {_sql_type(dtype)}" for name, dtype in fields
+    )
+    statement = (
+        f"CREATE TABLE IF NOT EXISTS {safe_table} "
+        f"({columns}, PRIMARY KEY ({safe_key}))"
+    )
+    connection.execute(statement)  # nosec B608 # noqa: S608 # nosemgrep
 
 
 def _drop_table(table: str) -> str:
