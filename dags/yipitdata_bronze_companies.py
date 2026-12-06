@@ -36,7 +36,7 @@ def yipitdata_bronze_companies() -> None:
             data_root=bronze_data_root(),
         )
 
-    ingest_companies()
+    ingest_companies()  # pylint: disable=no-value-for-parameter
 
 
 yipitdata_bronze_companies()

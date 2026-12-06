@@ -21,3 +21,5 @@ alwaysApply: false
 - Keep Airflow-specific dependencies outside the domain layer.
 
 OpenLineage integration must remain enabled.
+
+TaskFlow tasks may declare `ds`, `run_id`, and other context keys as function parameters. Airflow supplies them at runtime. Calling `my_task()` inside the DAG with no arguments is correct. PyLint reports `no-value-for-parameter` on that call; suppress it on the wiring line only.

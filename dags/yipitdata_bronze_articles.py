@@ -33,7 +33,7 @@ def yipitdata_bronze_articles() -> None:
             data_root=bronze_data_root(),
         )
 
-    ingest_articles()
+    ingest_articles()  # pylint: disable=no-value-for-parameter
 
 
 yipitdata_bronze_articles()
