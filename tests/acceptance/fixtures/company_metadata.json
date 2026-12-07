@@ -1,0 +1,50 @@
+{
+  "NVIDIA": {
+    "founded_year": 2017,
+    "headquarters": "London, UK",
+    "employee_count": 22031,
+    "industry": "AI/ML",
+    "is_public": false,
+    "stock_ticker": null
+  },
+  "Databricks": {
+    "founded_year": 2003,
+    "headquarters": "Berlin, Germany",
+    "employee_count": 17962,
+    "industry": "Data Analytics",
+    "is_public": true,
+    "stock_ticker": "DATA"
+  },
+  "Cloudflare": {
+    "founded_year": 1998,
+    "headquarters": "Austin, TX",
+    "employee_count": 4422,
+    "industry": "Cybersecurity",
+    "is_public": false,
+    "stock_ticker": "CLOU"
+  },
+  "MongoDB": {
+    "founded_year": 2008,
+    "headquarters": "Austin, TX",
+    "employee_count": 16952,
+    "industry": "SaaS",
+    "is_public": false,
+    "stock_ticker": "MONG"
+  },
+  "DataRobot": {
+    "founded_year": 2012,
+    "headquarters": "New York, NY",
+    "employee_count": 23471,
+    "industry": "Cloud Computing",
+    "is_public": true,
+    "stock_ticker": null
+  },
+  "Scale AI": {
+    "founded_year": 2003,
+    "headquarters": "Berlin, Germany",
+    "employee_count": 23379,
+    "industry": "AI/ML",
+    "is_public": false,
+    "stock_ticker": null
+  }
+}

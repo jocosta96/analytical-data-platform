@@ -18,7 +18,7 @@ alwaysApply: true
 - Do not introduce new architectural patterns without justification.
 - Keep changes as minimal, each new row is a potential new point of failure
 - When exploring datasets, retrieve samples or agregations, do not waste context with full content
-- If the current slice of the work is too large propose a breakdown to it
+- Avoid big changes at once, a change must fit in a commit for a incremental review
 
 Before implementing a feature:
 1. Inspect the existing project structure.

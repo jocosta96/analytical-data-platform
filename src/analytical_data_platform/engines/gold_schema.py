@@ -136,7 +136,8 @@ AI_EXPORT_COLUMNS = (
     "embedding",
 )
 
-LATEST_ARR_SQL = """
+LATEST_ARR_VIEW_DDL = """
+CREATE OR REPLACE VIEW latest_company_arr AS
 SELECT
     company_id,
     arr_usd,
@@ -151,7 +152,8 @@ QUALIFY ROW_NUMBER() OVER (
 ) = 1
 """
 
-QUARTERLY_ARR_SQL = """
+QUARTERLY_ARR_VIEW_DDL = """
+CREATE OR REPLACE VIEW quarterly_company_arr AS
 SELECT
     fact.company_id,
     dim_date.year,

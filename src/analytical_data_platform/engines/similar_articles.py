@@ -27,7 +27,14 @@ INNER JOIN dim_article AS a
     ON e.article_id = a.article_id
 LEFT JOIN dim_company AS c
     ON a.company_id = c.company_id
-WHERE {predicates}
+WHERE e.model_version = ?::VARCHAR
+  AND (?::DATE IS NULL OR a.published_date >= ?::DATE)
+  AND (?::DATE IS NULL OR a.published_date <= ?::DATE)
+  AND (?::VARCHAR IS NULL OR a.category = ?::VARCHAR)
+  AND (?::VARCHAR IS NULL OR c.industry = ?::VARCHAR)
+  AND (?::VARCHAR IS NULL OR c.company_name = ?::VARCHAR)
+  AND (?::BIGINT IS NULL OR a.arr_usd >= ?::BIGINT)
+  AND (?::VARCHAR IS NULL OR a.company_size_category = ?::VARCHAR)
 ORDER BY similarity_score DESC, a.article_id
 LIMIT ?
 """
@@ -68,13 +75,12 @@ def find_similar_articles(
         raise ValueError("top_k must be at least 1.")
     model = embedder or ArticleEmbedder()
     vector = _query_vector(warehouse_path, model, query_text)
-    predicates, parameters = _predicates(filters, model.model_version)
-    sql = _QUERY.format(predicates=predicates)
+    parameters = _parameters(filters, model.model_version)
     if not warehouse_path.is_file():
         raise GoldInputError(str(warehouse_path), "Database file does not exist.")
     connection = duckdb.connect(str(warehouse_path), read_only=True)
     try:
-        rows = connection.execute(sql, [vector, *parameters, top_k]).fetchall()
+        rows = connection.execute(_QUERY, [vector, *parameters, top_k]).fetchall()
     except duckdb.CatalogException as exc:
         raise GoldInputError(str(warehouse_path), str(exc)) from exc
     finally:
@@ -101,32 +107,24 @@ def _query_vector(
     return vector
 
 
-def _predicates(
+def _parameters(
     filters: SimilarityFilters | None, model_version: str
-) -> tuple[str, list[object]]:
-    clauses = ["e.model_version = ?"]
-    parameters: list[object] = [model_version]
-    if filters is None:
-        return " AND ".join(clauses), parameters
-    if filters.published_from is not None:
-        clauses.append("a.published_date >= ?")
-        parameters.append(filters.published_from)
-    if filters.published_to is not None:
-        clauses.append("a.published_date <= ?")
-        parameters.append(filters.published_to)
-    if filters.category is not None:
-        clauses.append("a.category = ?")
-        parameters.append(filters.category)
-    if filters.industry is not None:
-        clauses.append("c.industry = ?")
-        parameters.append(filters.industry)
-    if filters.company_name is not None:
-        clauses.append("c.company_name = ?")
-        parameters.append(filters.company_name)
-    if filters.minimum_arr_usd is not None:
-        clauses.append("a.arr_usd >= ?")
-        parameters.append(filters.minimum_arr_usd)
-    if filters.company_size is not None:
-        clauses.append("a.company_size_category = ?")
-        parameters.append(filters.company_size)
-    return " AND ".join(clauses), parameters
+) -> list[object]:
+    selected = filters or SimilarityFilters()
+    return [
+        model_version,
+        selected.published_from,
+        selected.published_from,
+        selected.published_to,
+        selected.published_to,
+        selected.category,
+        selected.category,
+        selected.industry,
+        selected.industry,
+        selected.company_name,
+        selected.company_name,
+        selected.minimum_arr_usd,
+        selected.minimum_arr_usd,
+        selected.company_size,
+        selected.company_size,
+    ]

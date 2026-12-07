@@ -33,8 +33,6 @@ from analytical_data_platform.engines.gold_schema import (
     FACT_ARR,
     FACT_ARR_COLUMNS,
     FACT_ARR_FIELDS,
-    LATEST_ARR_SQL,
-    QUARTERLY_ARR_SQL,
 )
 from analytical_data_platform.rules.arr import (
     arr_rejection_reason,
@@ -67,8 +65,10 @@ class PandasArrGold(ArrGoldLoad):
             checksum = merge_fact_arr(request.warehouse_path, observations)
         replace_arr_views(request.warehouse_path)
         stored = read_table(request.warehouse_path, FACT_ARR, tuple(FACT_ARR_COLUMNS))
-        latest = read_view(request.warehouse_path, LATEST_ARR_SQL)
-        quarterly = read_view(request.warehouse_path, QUARTERLY_ARR_SQL)
+        latest = read_view(request.warehouse_path, "SELECT * FROM latest_company_arr")
+        quarterly = read_view(
+            request.warehouse_path, "SELECT * FROM quarterly_company_arr"
+        )
         dead_count, dead_checksum = replace_dead_letter_slice(
             request.dead_letter_path,
             phase=PHASE_GOLD,

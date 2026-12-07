@@ -21,8 +21,8 @@ from analytical_data_platform.engines.gold_schema import (
     DIM_DATE,
     FACT_ARR,
     FACT_ARR_FIELDS,
-    LATEST_ARR_SQL,
-    QUARTERLY_ARR_SQL,
+    LATEST_ARR_VIEW_DDL,
+    QUARTERLY_ARR_VIEW_DDL,
     TOP_SIMILAR,
     TOP_SIMILAR_FIELDS,
 )
@@ -274,20 +274,14 @@ def replace_embeddings(database: Path, frame: pd.DataFrame) -> str:
     return _embedding_checksum(frame)
 
 
-_LATEST_VIEW_DDL = "CREATE OR REPLACE VIEW latest_company_arr AS " + LATEST_ARR_SQL
-_QUARTERLY_VIEW_DDL = (
-    "CREATE OR REPLACE VIEW quarterly_company_arr AS " + QUARTERLY_ARR_SQL
-)
-
-
 def replace_arr_views(database: Path) -> None:
     """Create or replace the latest and quarterly ARR views."""
     _prepare_database(database)
     connection = duckdb.connect(str(database))
     try:
         connection.execute("BEGIN TRANSACTION")
-        connection.execute(_LATEST_VIEW_DDL)
-        connection.execute(_QUARTERLY_VIEW_DDL)
+        connection.execute(LATEST_ARR_VIEW_DDL)
+        connection.execute(QUARTERLY_ARR_VIEW_DDL)
         connection.execute("COMMIT")
     except Exception:
         connection.execute("ROLLBACK")

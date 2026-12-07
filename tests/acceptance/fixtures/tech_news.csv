@@ -1,0 +1,9 @@
+article_id,title,company_name,published_date,category,revenue,summary,url,author,word_count
+ART0001,Scale AI Raises Series D Funding Round,Scale AI,21 Feb 2020,Financial Technology,,The company demonstrated significant advances in model performance and efficiency.,https://technews.example.com/articles/1,John Smith,2569.0
+ART0002,DataRobot Announces Breakthrough in Large Language Models,DataRobot,02/23/2023,Software,"£244,094,488",Strategic acquisition strengthens competitive position and technology capabilities.,https://technews.example.com/articles/2,Alex Johnson,1878.0
+ART0010,MongoDB Launches New AI-Powered Product,MongoDB,2022-11-05,Finance,"€1,254,545,455",New product features leverage cutting-edge AI technology to solve customer problems.,https://technews.example.com/articles/10,,2672.0
+ART0012,Cloudflare Raises Series D Funding Round,Cloudflare,12/26/2022,Cloud Computing,N/A,Community contribution aims to accelerate innovation and adoption.,https://technews.example.com/articles/12,,1776.0
+ART0021,Databricks Reports Record Revenue Growth,Databricks,03 Oct 2023,Data Analytics,"¥360,000,000,000",Strategic acquisition strengthens competitive position and technology capabilities.,https://technews.example.com/articles/21,John Smith,
+ART0036,NVIDIA Launches New AI-Powered Product,NVIDIA,05 Sep 2023,AI/ML,$38475.0M - $42525.0M,Major partnership validates technology and opens new revenue opportunities.,https://technews.example.com/articles/36,John Smith,997.0
+ART0545,xAI Launches New AI-Powered Product,xAI,10-28-2024,Cloud Computing,"€163,636,364",Regulatory concerns focus on data privacy and market competition issues.,https://technews.example.com/articles/545,Alex Johnson,2923.0
+ART0566,Data Robot Raises Series D Funding Round,Data Robot,03-09-2023,AI & ML,"£244,094,488",Strategic acquisition strengthens competitive position and technology capabilities.,https://technews.example.com/articles/566,Alex Johnson,2425.0
