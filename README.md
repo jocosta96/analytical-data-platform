@@ -26,6 +26,8 @@ Source files for a logical date `YYYY-MM-DD` live under `data/00_raw/flat_files/
 - `company_metadata/YYYY/MM/DD/company_metadata.json`
 - `currency_conversion_dates/YYYY/MM/DD/conversion_rates.json`
 
+Company aliases are separate from the vendor metadata. `data/reference/company_aliases.csv` has columns `company_name` and `alias`. After a run, open `data/dlq/exports/unresolved_company_names.csv`. Add an alias row only when that article name is the same catalog company under another name, such as an acronym or a rebrand. Leave the row unresolved when the company is not in the metadata, or when one string names two companies. Rerun silver companies and gold articles. A resolved name leaves the report.
+
 ## Installation
 
 From the repository root:
@@ -163,3 +165,7 @@ print(
 )
 PY
 ```
+
+## Explore in notebooks
+
+Sample ARR, company, and similarity queries live in [`adhoc/`](adhoc/README.md). Those notebooks read the warehouse. They do not run the pipeline.

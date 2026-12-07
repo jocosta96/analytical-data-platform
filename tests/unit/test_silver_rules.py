@@ -7,6 +7,8 @@ from analytical_data_platform.rules.categories import normalize_category
 from analytical_data_platform.rules.companies import (
     CompanyRecord,
     company_id_for,
+    company_match_key,
+    group_company_aliases,
     match_company,
 )
 from analytical_data_platform.rules.dates import publication_date_status
@@ -95,25 +97,103 @@ def test_category_mapping_and_unknown_labels() -> None:
 def test_company_exact_and_alias_matches() -> None:
     companies = (
         CompanyRecord("OpenAI", ("Open AI",)),
+        CompanyRecord("Amazon Web Services", ("AWS",)),
         CompanyRecord("Wide Corp", ()),
     )
 
     exact = match_company("openai", companies)
-    alias = match_company("Open AI", companies)
+    spaced = match_company("Open AI", companies)
+    alias = match_company("AWS", companies)
 
     assert exact.status == "MATCHED"
     assert exact.method == "EXACT"
     assert exact.company_id == company_id_for("OpenAI")
+    assert spaced.status == "MATCHED"
+    assert spaced.method == "EXACT"
+    assert spaced.score == 100.0
+    assert spaced.company_id == exact.company_id
     assert alias.status == "MATCHED"
     assert alias.method == "ALIAS"
-    assert alias.company_id == exact.company_id
+    assert alias.score == 100.0
+    assert alias.company_id == company_id_for("Amazon Web Services")
+
+
+def test_company_match_key_ignores_spacing_and_legal_forms() -> None:
+    companies = (
+        CompanyRecord("DataRobot"),
+        CompanyRecord("MongoDB"),
+        CompanyRecord("NVIDIA"),
+    )
+
+    data_robot = match_company("Data Robot", companies)
+    mongo = match_company("Mongo DB", companies)
+    nvidia = match_company("NVIDIA Corporation", companies)
+    punctuated = match_company("OpenAI, Inc.", (CompanyRecord("OpenAI"),))
+
+    assert data_robot.status == "MATCHED"
+    assert data_robot.method == "EXACT"
+    assert data_robot.score == 100.0
+    assert data_robot.company_id == company_id_for("DataRobot")
+    assert mongo.company_id == company_id_for("MongoDB")
+    assert nvidia.method == "EXACT"
+    assert nvidia.company_id == company_id_for("NVIDIA")
+    assert punctuated.method == "EXACT"
+    assert punctuated.company_id == company_id_for("OpenAI")
+    assert company_match_key("Data Robot") == company_match_key("DataRobot")
+    assert company_id_for("Scale AI") == company_id_for("scale ai")
+    assert company_match_key("Scale AI") == "scaleai"
+
+
+def test_slash_name_matches_only_when_every_part_is_the_same_company() -> None:
+    twitter = match_company(
+        "Twitter/X",
+        (CompanyRecord("X Corp", ("Twitter", "X")),),
+    )
+    split = match_company(
+        "The Boring Company / SpaceX",
+        (CompanyRecord("SpaceX"), CompanyRecord("The Boring Company")),
+    )
+
+    assert twitter.status == "MATCHED"
+    assert twitter.method == "ALIAS"
+    assert twitter.score == 100.0
+    assert twitter.company_id == company_id_for("X Corp")
+    assert split.company_id is None
+    assert split.status != "MATCHED"
+
+
+def test_collapsed_match_keys_stay_ambiguous() -> None:
+    result = match_company(
+        "DataRobot",
+        (CompanyRecord("Data Robot"), CompanyRecord("DataRobot Inc.")),
+    )
+
+    assert result.status == "AMBIGUOUS"
+    assert result.method == "EXACT"
+    assert result.company_id is None
+
+
+def test_alias_file_rejects_an_unknown_company() -> None:
+    grouped = group_company_aliases(
+        (("Microsoft", "Azure"), ("Microsoft", "Azure")),
+        ("Microsoft",),
+    )
+
+    assert grouped["Microsoft"] == ("Azure",)
+    with pytest.raises(ValueError, match="not in the company batch"):
+        group_company_aliases((("Nope", "AWS"),), ("Microsoft",))
+    with pytest.raises(ValueError, match="blank"):
+        group_company_aliases((("Microsoft", "  "),), ("Microsoft",))
 
 
 def test_company_review_band_stays_unassigned() -> None:
-    companies = (CompanyRecord("Acme Corporation"), CompanyRecord("Other Co"))
+    companies = (
+        CompanyRecord("Northwind Traders"),
+        CompanyRecord("Southwind Traders"),
+    )
 
     ambiguous = match_company(
-        "Acme Corp",
+        "Northwind Traderz",
         companies,
         accept_threshold=100,
         review_threshold=0,
@@ -127,7 +207,7 @@ def test_company_review_band_stays_unassigned() -> None:
 
     assert ambiguous.status == "AMBIGUOUS"
     assert ambiguous.company_id is None
-    assert ambiguous.candidate_name == "Acme Corporation"
+    assert ambiguous.candidate_name == "Northwind Traders"
     assert unmatched.status == "UNMATCHED"
     assert unmatched.company_id is None
 

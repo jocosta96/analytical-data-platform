@@ -172,11 +172,15 @@ Gold matches each silver article company name to a silver company. Silver does n
 
 The system must associate articles with canonical companies from the metadata source.
 
+Both the article name and the catalog name pass through one comparison key before the strategies below: Unicode NFKC, case-fold, `&` to `and`, punctuation turned into spaces, a leading `the` removed, trailing legal-form tokens removed while a token remains (`inc`, `incorporated`, `corp`, `corporation`, `llc`, `ltd`, `limited`, `plc`, `llp`, `lp`, `gmbh`, `ag`, `sa`, `nv`, `bv`, `co`, and `technologies`), then the remaining spaces deleted. `Data Robot` and `DataRobot` are an exact match. `company_id` stays the hash of the lighter identity key, case-fold plus collapsed whitespace.
+
+A name that contains `/` is accepted only when every part resolves to the same company by exact name or alias. Fuzzy matching is not used on the parts. `The Boring Company / SpaceX` stays unresolved.
+
 Matching strategies must be evaluated in the following order:
 
-1. Exact company-name match.
-2. Explicit alias match.
-3. Fuzzy name matching.
+1. Exact company-name match on the comparison key.
+2. Explicit alias match on the comparison key.
+3. Fuzzy name matching on the comparison key.
 
 Suggested fuzzy matching thresholds:
 
@@ -196,6 +200,16 @@ Requirements:
 - Identify ambiguous and unmatched records.
 - Generate reports for unresolved company names.
 - Do not silently associate an ambiguous company with an arbitrary metadata record.
+
+Aliases are not part of the vendor company file. They live in `data/reference/company_aliases.csv` with columns `company_name` and `alias`. `company_name` is the canonical metadata name. Silver companies reads that file and stores the alias list. A canonical name that is not in the company batch fails the silver companies job. A company with no rows keeps an empty alias list.
+
+Review unresolved names before adding an alias:
+
+1. Run the pipeline.
+2. Open `data/dlq/exports/unresolved_company_names.csv`. Each row is an article whose company name did not receive a `company_id`.
+3. Add a row to `company_aliases.csv` only when that article name is the same catalog company under another name, such as an acronym or a rebrand.
+4. Leave the row unresolved when the name is a company that is not in company metadata, or when one string names two companies, such as `The Boring Company / SpaceX`.
+5. Rerun silver companies and gold articles. A resolved name leaves the report. The original article company name stays on the article.
 
 Unresolved names are written to `data/dlq/dead_letters.duckdb`, table `dead_letters`, with `phase = gold`, `dataset = dim_article`, and `reason_code` `AMBIGUOUS` or `UNMATCHED`. The JSON payload holds `article_id`, `original_company_name`, `method`, and `score`. The article still lands in `dim_article`. The readable report is `data/dlq/exports/unresolved_company_names.csv`, flattened from that payload. Each article load replaces only that phase and dataset slice.
 
@@ -361,6 +375,7 @@ The function must:
 5. Return the most relevant articles.
 6. Return similarity scores.
 7. Support configurable result limits. `top_k` defaults to 5.
+8. Accept a stored article embedding as the query through `find_similar_to_article(warehouse_path, article_id, top_k=5, filters=...)`. That path does not call the embedding model and excludes the source article.
 
 ### FR-015 — Similar Article Recommendations
 
@@ -389,6 +404,8 @@ Supported filters include:
 - Company size.
 
 The system must apply structured filters before semantic ranking when executing hybrid searches.
+
+`ai_related` keeps an article when `category` is `AI_ML` or company `industry` is `AI_ML`, without requiring both. `minimum_arr_usd` keeps `arr_usd` greater than or equal to the cutoff. `arr_greater_than` keeps `arr_usd` strictly greater than the cutoff, so an amount equal to the cutoff is excluded. `published_from` and `published_to` are inclusive.
 
 ### FR-017 — Data Exports
 

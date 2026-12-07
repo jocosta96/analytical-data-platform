@@ -51,9 +51,10 @@ class ArticleSilverStats:
 
 @dataclass(frozen=True)
 class CompanySilverRequest:
-    """Bronze companies and the company database."""
+    """Bronze companies, the curated alias file, and the company database."""
 
     companies_bronze_path: Path
+    aliases_path: Path
     database_path: Path
     batch_id: str
     pipeline_id: str

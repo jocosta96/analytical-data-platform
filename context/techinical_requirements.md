@@ -172,7 +172,7 @@ Primary key `company_id`.
 | transform_pipeline_id | VARCHAR |
 | transformed_at | TIMESTAMP |
 
-`company_id` is the SHA-256 of the case-folded canonical name with collapsed whitespace (`rules/companies.py`).
+`company_id` is the SHA-256 of the case-folded canonical name with collapsed whitespace (`rules/companies.py`). Matching uses a separate comparison key in that module. `aliases` is a JSON list of strings filled from `data/reference/company_aliases.csv` (`company_name`, `alias`). The vendor company file does not carry aliases. A `company_name` missing from the company batch fails the silver companies job.
 
 A rerun deletes rows for that `execution_date` and rows whose business key is in the incoming batch, then inserts the batch. If the stored column list differs from the schema above, the table is dropped and created again before the insert. Rerun the dates that must remain after that drop.
 
@@ -321,7 +321,7 @@ Each job deletes and inserts only its own `phase` and `dataset` in one transacti
 | Revenue to integer USD | `rules/revenue.py` `parse_revenue` | `RevenueParse`: original value, integer USD or null, currency, conversion rate, status, error |
 | Publication date | `rules/dates.py` `coerce_date` | A `date`, or null. Status is `MISSING` or `INVALID`. Policy is FR-003. |
 | Category and industry labels | `rules/categories.py` `DEFAULT_CATEGORY_MAPPING` | Normalized taxonomy value plus a mapped or unmapped status |
-| Company match | `rules/companies.py` | Exact name, then alias, then RapidFuzz. Status, method, score, and `company_id` |
+| Company match | `rules/companies.py` | Comparison key, then exact name, alias, slash consensus, and RapidFuzz. Status, method, score, and `company_id` |
 | Age and size | `rules/enrichment.py` | `company_age`, `company_size`. Bands are `COMPANY_SIZE_BANDS` |
 | Observation id and valid ARR | `rules/arr.py` | SHA-256 of `article_id`. Valid observations are status `VALID` and an integer amount |
 | Embedding text and hash | `rules/embeddings.py` | 384-d vector checks, content hash |
@@ -332,9 +332,9 @@ Match thresholds default to 95 (accept) and 85 (review) on `run_gold_articles`. 
 
 ## 7. Semantic search
 
-`find_similar_articles(warehouse_path, query_text, top_k=5, filters=None)` in `engines/similar_articles.py` is a read. It embeds the query with the pinned model, joins `article_embeddings` to `dim_article` and `dim_company`, applies `SimilarityFilters`, then orders with `array_cosine_similarity`.
+`find_similar_articles(warehouse_path, query_text, top_k=5, filters=None)` in `engines/similar_articles.py` is a read. It embeds the query with the pinned model, joins `article_embeddings` to `dim_article` and `dim_company`, applies `SimilarityFilters`, then orders with `array_cosine_similarity`. `find_similar_to_article(warehouse_path, article_id, top_k=5, filters=None)` uses the embedding stored for that article and excludes that article id. It does not call the model.
 
-`SimilarityFilters` fields: `published_from`, `published_to`, `category`, `industry`, `company_name`, `minimum_arr_usd`, `company_size`.
+`SimilarityFilters` fields: `published_from`, `published_to` (both inclusive), `category`, `industry`, `company_name`, `minimum_arr_usd` (`arr_usd` greater than or equal), `company_size`, `ai_related`, and `arr_greater_than` (`arr_usd` strictly greater). When `ai_related` is true the SQL keeps a row when `category` or `industry` is `AI_ML`. Category and industry equality filters still apply on their own when `ai_related` is false.
 
 The gold similar-article job writes `top_similar_articles` with DuckDB cosine similarity on the stored vectors, excluding the source article, rank 1 to 3. It runs after embeddings and before the AI export.
 

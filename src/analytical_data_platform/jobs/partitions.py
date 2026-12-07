@@ -91,6 +91,11 @@ def dead_letter_database(data_root: Path) -> Path:
     return data_root / "dlq" / "dead_letters.duckdb"
 
 
+def company_aliases_path(data_root: Path) -> Path:
+    """Curated aliases reviewed from the unresolved-name report."""
+    return data_root / "reference" / "company_aliases.csv"
+
+
 def unresolved_names_export(data_root: Path) -> Path:
     """FR-005 report flattened from gold unresolved-name payloads."""
     return data_root / "dlq" / "exports" / "unresolved_company_names.csv"

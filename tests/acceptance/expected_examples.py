@@ -5,9 +5,8 @@ the midpoint before that rounding. Dates are the ISO value when the source is
 ``YYYY-MM-DD``; otherwise they are the pandas mixed parse with ``dayfirst=True``.
 That parser falls through when the day-first month is impossible, so
 ``02/23/2023`` is 2023-02-23 and the date status is VALID. A bad date would
-not clear a valid ARR. Match scores are literals: exact names are 100, and
-the RapidFuzz ``WRatio`` of ``data robot`` against ``datarobot`` is
-94.73684210526316.
+not clear a valid ARR. Match scores are literals. Exact names, including spacing and legal-form
+variants such as ``Data Robot`` and ``DataRobot``, are 100.
 """
 
 from dataclasses import dataclass
@@ -38,7 +37,6 @@ JPY_ARR = 2_400_000_000
 NVIDIA_ARR = 40_500_000_000
 
 # Review band is 85 inclusive and the accept threshold is 95.
-DATA_ROBOT_FUZZY_SCORE = 94.73684210526316
 XAI_FUZZY_SCORE = 72.0
 
 
@@ -260,16 +258,16 @@ EXAMPLES: tuple[SourceExample, ...] = (
         revenue_status="VALID",
         currency="GBP",
         conversion_rate=GBP_RATE,
-        match_status="AMBIGUOUS",
-        match_method="FUZZY",
-        match_score=DATA_ROBOT_FUZZY_SCORE,
-        company_id=None,
-        company_age=None,
-        company_size=None,
+        match_status="MATCHED",
+        match_method="EXACT",
+        match_score=100.0,
+        company_id=DATAROBOT,
+        company_age=11,
+        company_size="Medium",
         is_ai_related=True,
         in_fact=True,
         arr_dead_letter=None,
-        unresolved_reason="AMBIGUOUS",
+        unresolved_reason=None,
         ai_export=True,
     ),
 )

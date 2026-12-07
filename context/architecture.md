@@ -74,7 +74,7 @@ Silver standardizes each dataset on its own. It does not match articles to compa
 
 `articles` parses revenue, publication date, and category, and keeps the original strings and parse statuses. `is_ai_related` follows the article category only. Year, quarter, and month are not stored here.
 
-`companies` assigns `company_id`, standardizes industry, keeps aliases, and sets `company_size_category` from `employee_count`.
+`companies` assigns `company_id`, standardizes industry, attaches aliases from `data/reference/company_aliases.csv`, and sets `company_size_category` from `employee_count`.
 
 Both tables live in `data/20_silver/silver.duckdb`. A rerun for a logical date deletes rows for that `execution_date` and rows whose business key appears in the incoming batch, then inserts the incoming rows. `SELECT * FROM articles` is every stored day, one row per `article_id`.
 
@@ -128,7 +128,7 @@ The AI extract is a consumer filter, not a reject: category or company industry 
 
 ### Similar articles
 
-`find_similar_articles` is a read. It embeds the query, joins embeddings to `dim_article` and `dim_company`, applies structured filters, then ranks with DuckDB `array_cosine_similarity`.
+`find_similar_articles` is a read. It embeds the query, joins embeddings to `dim_article` and `dim_company`, applies structured filters, then ranks with DuckDB `array_cosine_similarity`. `find_similar_to_article` uses one stored embedding as the query vector and excludes that article. `ai_related` is category or industry `AI_ML`. `arr_greater_than` is a strict ARR cutoff.
 
 `top_similar_articles` is the persisted form of that search for the corpus: for each article, the three other articles with the highest cosine similarity. The source article is excluded. Rank and score are columns, so the relationship is queryable without a packed list on `ai_articles_enriched.csv`. The AI extract carries the article's own `embedding`.
 

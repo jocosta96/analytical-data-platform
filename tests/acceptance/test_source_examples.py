@@ -31,6 +31,7 @@ from analytical_data_platform.jobs.gold_similar_articles import (
 )
 from analytical_data_platform.jobs.partitions import (
     bronze_run_paths,
+    company_aliases_path,
     dead_letter_database,
     gold_export,
     gold_warehouse,
@@ -271,6 +272,9 @@ def _install_fixtures(data_root: Path) -> None:
     for source, destination in copies.items():
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
+    aliases = company_aliases_path(data_root)
+    aliases.parent.mkdir(parents=True, exist_ok=True)
+    aliases.write_text("company_name,alias\n", encoding="utf-8")
 
 
 def _vectors_by_text() -> dict[str, list[float]]:

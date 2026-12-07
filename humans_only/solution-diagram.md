@@ -95,5 +95,5 @@ Orchestration, compute, storage, and observability stay separate so a schedule c
 - [Rules](../src/analytical_data_platform/rules/)
 - [OpenLineage assets](../src/analytical_data_platform/lineage/lineage_config.py)
 - [Data files](../data/)
-- [Decision log](./presentation.md)
+- [Interview walkthrough](./presentation.md)
 - [Runbook](./runbook.md)
