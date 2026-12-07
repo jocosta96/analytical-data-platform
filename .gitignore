@@ -225,7 +225,6 @@ __marimo__/
 
 #Ignore cursor AI rules
 .cursor/rules/codacy.mdc
-.codacy/
 
 #logs
 logs/

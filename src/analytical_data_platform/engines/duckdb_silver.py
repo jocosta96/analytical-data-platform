@@ -175,8 +175,7 @@ def _ensure_table(
         f"{_quote_identifier(name)} {_sql_type(dtype)}" for name, dtype in fields
     )
     statement = (
-        f"CREATE TABLE IF NOT EXISTS {safe_table} "
-        f"({columns}, PRIMARY KEY ({safe_key}))"
+        f"CREATE TABLE IF NOT EXISTS {safe_table} ({columns}, PRIMARY KEY ({safe_key}))"
     )
     connection.execute(statement)  # nosec B608 # nosemgrep
 

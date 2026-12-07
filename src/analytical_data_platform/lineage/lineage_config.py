@@ -46,3 +46,53 @@ SILVER_COMPANIES = Asset(
     name="silver.companies",
     uri=f"{_LOGICAL_DATA_ROOT}/20_silver/companies",
 )
+
+GOLD_DIM_COMPANY = Asset(
+    name="gold.dim_company",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/dim_company",
+)
+
+GOLD_DIM_DATE = Asset(
+    name="gold.dim_date",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/dim_date",
+)
+
+GOLD_DIM_ARTICLE = Asset(
+    name="gold.dim_article",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/dim_article",
+)
+
+GOLD_FACT_ARR_OBSERVATION = Asset(
+    name="gold.fact_arr_observation",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/fact_arr_observation",
+)
+
+GOLD_LATEST_ARR = Asset(
+    name="gold.latest_arr",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/latest_arr",
+)
+
+GOLD_QUARTERLY_ARR = Asset(
+    name="gold.quarterly_arr",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/quarterly_arr",
+)
+
+GOLD_ARTICLE_EMBEDDINGS = Asset(
+    name="gold.article_embeddings",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/article_embeddings",
+)
+
+GOLD_TOP_SIMILAR_ARTICLES = Asset(
+    name="gold.top_similar_articles",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/top_similar_articles",
+)
+
+DLQ_DEAD_LETTERS = Asset(
+    name="dlq.dead_letters",
+    uri=f"{_LOGICAL_DATA_ROOT}/dlq/dead_letters",
+)
+
+GOLD_AI_ARTICLES = Asset(
+    name="gold.ai_articles_enriched",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/ai_articles_enriched",
+)

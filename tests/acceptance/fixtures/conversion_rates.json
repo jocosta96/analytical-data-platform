@@ -1,0 +1,6 @@
+{
+    "USD_USD": { "dividend": 1.00, "divisor": 1.00 },
+    "EUR_USD": { "dividend": 1.10, "divisor": 1.00 },
+    "GBP_USD": { "dividend": 1.27, "divisor": 1.00 },
+    "JPY_USD": { "dividend": 1.00, "divisor": 150.00 }
+}

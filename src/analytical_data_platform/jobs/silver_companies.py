@@ -12,7 +12,11 @@ from analytical_data_platform.contracts.silver import (
 )
 from analytical_data_platform.engines.pandas_silver import PandasCompanySilver
 from analytical_data_platform.jobs.local_run import local_arguments, print_payload
-from analytical_data_platform.jobs.partitions import bronze_run_paths, silver_database
+from analytical_data_platform.jobs.partitions import (
+    bronze_run_paths,
+    company_aliases_path,
+    silver_database,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +53,7 @@ def run_silver_companies(
     stats = CompanySilverJob(transform or PandasCompanySilver()).execute(
         CompanySilverRequest(
             companies_bronze_path=paths.companies_bronze,
+            aliases_path=company_aliases_path(data_root),
             database_path=silver_database(data_root),
             batch_id=pipeline_id,
             pipeline_id=pipeline_id,

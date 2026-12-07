@@ -330,9 +330,15 @@ def test_silver_normalizes_revenue_dates_categories_and_enrichment(
     assert hidden["arr_usd"] is None
     assert hidden["date_parse_status"] == "MISSING"
 
+    alias_file = tmp_path / "company_aliases.csv"
+    alias_file.write_text(
+        "company_name,alias\nOpenAI,ChatGPT\n",
+        encoding="utf-8",
+    )
     company_stats = _company_engine().transform(
         CompanySilverRequest(
             companies_bronze_path=companies,
+            aliases_path=alias_file,
             database_path=tmp_path / "companies.duckdb",
             batch_id="silver-batch",
             pipeline_id="silver-pipeline",
@@ -358,6 +364,15 @@ def test_silver_normalizes_revenue_dates_categories_and_enrichment(
         )
     )
     assert sizes == {"OpenAI": "Small", "PayCo": "Medium", "Mega Corp": "Large"}
+    stored_aliases = dict(
+        zip(
+            companies_table.column("company_name").to_pylist(),
+            companies_table.column("aliases").to_pylist(),
+            strict=True,
+        )
+    )
+    assert stored_aliases["OpenAI"] == '["ChatGPT"]'
+    assert stored_aliases["PayCo"] is None
 
 
 def test_show_frames_logs_dataframe_content_only_when_enabled(
@@ -475,3 +490,27 @@ def test_article_silver_keeps_the_source_company_name(tmp_path: Path) -> None:
     assert _by_id(table, "A5")["company_name"] == "Nope Inc"
     assert "company_id" not in table.column_names
     assert "ambiguous_company_matches" not in _tables(database)
+
+
+def test_unknown_alias_company_fails_before_writing(tmp_path: Path) -> None:
+    _articles, companies, _rates = _write_inputs(tmp_path)
+    alias_file = tmp_path / "company_aliases.csv"
+    alias_file.write_text(
+        "company_name,alias\nNot A Company,AWS\n",
+        encoding="utf-8",
+    )
+    database = tmp_path / "companies.duckdb"
+
+    with pytest.raises(SilverInputError, match="not in the company batch"):
+        _company_engine().transform(
+            CompanySilverRequest(
+                companies_bronze_path=companies,
+                aliases_path=alias_file,
+                database_path=database,
+                batch_id="silver-batch",
+                pipeline_id="silver-pipeline",
+                execution_date=date(2026, 12, 5),
+            )
+        )
+
+    assert not database.exists()

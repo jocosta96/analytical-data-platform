@@ -1,329 +1,208 @@
 # Technical Requirements Guide
 ## YipitData Data Engineering Pipeline
 
-**Version:** 1.0  
-**Status:** Proposed  
-**Purpose:** Define the technical architecture, implementation standards, technology choices, interfaces, data structures, and operational requirements.
+**Version:** 2.0  
+**Status:** Current  
+**Purpose:** Technology choices, job interfaces, storage layout, and typed schemas.
+
+Business rules and acceptance criteria are in `context/functional_requirements.md`. The model grain, lineage story, and behavior across batches are in `context/architecture.md`. Commands are in `README.md`. Job return values are in `src/README.md`.
+
+Column lists below match `src/analytical_data_platform/engines/silver_schema.py` and `src/analytical_data_platform/engines/gold_schema.py`. Change the code and this guide together.
 
 ---
 
-## 1. Technical Overview
+## 1. Technology
 
-### 1.1 Architecture Objectives
+| Component | Choice |
+|---|---|
+| Language | Python 3.11 |
+| Orchestration | Apache Airflow 3.4.0 |
+| Current engine | Pandas. A later engine implements the same job. |
+| Bronze files | Parquet, explicit Arrow schema, no Pandas schema metadata |
+| Silver and gold | DuckDB files on the local filesystem |
+| Embeddings | `sentence-transformers/all-MiniLM-L6-v2`, revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` in `rules/embeddings.py` |
+| Vectors | DuckDB `FLOAT[384]` |
+| Lineage | OpenLineage assets on Airflow tasks, Marquez as the backend |
+| Quality | Ruff, Pytest, Codacy, GitHub Actions |
+| Runtime | Docker Compose for Airflow and Marquez. `uv` for a local Python run |
 
-The technical solution must provide:
+The local batch is about 750 articles. Spark, Delta Lake, and Unity Catalog are out of this build. Unity Catalog catalogs Delta and Iceberg tables and does not catalog `warehouse.duckdb`.
 
-- Modular and reusable data processing components.
-- Separation between business logic and infrastructure.
-- A consistent data processing interface.
-- Replaceable processing engines and storage technologies.
-- Reliable and idempotent pipeline execution.
-- Structured analytical storage.
-- Semantic search capabilities.
-- Data lineage and observability.
-- Automated code quality and testing.
-
-### 1.2 Selected Technology Stack
-
-| Component | Technology | Responsibility |
-|---|---|---|
-| Orchestration | Apache Airflow 3.4.0 | Pipeline scheduling and execution |
-| Programming Language | Python 3.11 | Application and transformation logic |
-| Initial Processing Engine | Pandas | Local data transformations |
-| File Format | Parquet | Intermediate and analytical datasets |
-| Analytical Database | DuckDB | Warehouse and SQL analytics |
-| Embedding Framework | Sentence Transformers | Semantic embedding generation |
-| Numerical Processing | NumPy | Vector similarity calculations |
-| Data Lineage | OpenLineage | Dataset and execution lineage |
-| Lineage Backend | Marquez | Lineage storage and visualization |
-| Code Quality | Codacy | Static analysis and quality gates |
-| Linting | Ruff | Python linting and formatting |
-| Testing | Pytest | Unit, integration, and contract tests |
-| CI/CD | GitHub Actions | Automated validation and build |
-| Containerization | Docker | Reproducible execution environment |
-
-### 1.3 Architectural Decision: Local Processing
-
-The assignment contains approximately 750 articles.
-
-For this volume, Pandas and DuckDB provide sufficient processing and analytical capabilities.
-
-Apache Spark and Delta Lake are intentionally excluded from the initial implementation.
-
-However, the architecture must provide abstraction boundaries that allow these technologies to be introduced later without rewriting the business rules.
+Callers, including Airflow, receive paths, counts, and checksums. They do not receive rows or DataFrames. Single-value rules live in `src/analytical_data_platform/rules/` and do not import Pandas or DuckDB.
 
 ---
 
-## 2. High-Level Architecture
-
-The platform will follow three architectural principles:
-
-1. Medallion Architecture for data organization.
-2. Job contracts so a caller depends on stats and paths, not on a processing engine.
-3. Dependency injection for selecting the engine that implements a job.
-
-### 2.1 Medallion Architecture
-
-**Bronze Layer**
-
-Responsibilities:
-
-- Persist original source data.
-- Preserve source values.
-- Record ingestion metadata.
-- Maintain source checksums.
-- Support reproducible processing.
-
-Format: Parquet.
-
-**Silver Layer**
-
-Responsibilities:
-
-- Revenue normalization.
-- Date normalization.
-- Category standardization.
-- Company resolution.
-- Company enrichment.
-- Data quality validation.
-
-Format: Parquet.
-
-**Gold Layer**
-
-Responsibilities:
-
-- Analytical data models.
-- ARR observations.
-- Latest ARR views.
-- Quarterly ARR views.
-- Article embeddings.
-- Similarity relationships.
-- CSV exports.
-
-Technology: DuckDB and CSV.
-
-### 2.2 Logical Data Flow
+## 2. Repository
 
 ```text
-tech_news.csv
-       |
-       v
-company_metadata.json
-       |
-       v
-+-----------------------+
-|     Airflow DAG       |
-+-----------------------+
-       |
-       v
-+-----------------------+
-|   Bronze Ingestion    |
-|   Raw Parquet         |
-+-----------------------+
-       |
-       v
-+-----------------------+
-|  Silver Processing   |
-|  Pandas Adapters      |
-|  Revenue Parsing      |
-|  Date Normalization   |
-|  Company Resolution   |
-|  Company Enrichment   |
-+-----------------------+
-       |
-       v
-+-----------------------+
-|    Gold Warehouse    |
-|       DuckDB          |
-|  Dimensions / Facts   |
-|  Analytical Views     |
-+-----------------------+
-       |
-       +----------------------+
-       |                      |
-       v                      v
-+----------------+    +------------------+
-| Embedding      |    | CSV Exports      |
-| Generation     |    | Analytical Data  |
-+----------------+    +------------------+
-       |
-       v
-+-----------------------+
-| Semantic Search       |
-| Similarity Analysis   |
-+-----------------------+
-```
-
-OpenLineage will capture execution and dataset lineage across the pipeline.
-
-Marquez will provide the lineage backend and visualization.
-
----
-
-## 3. Job Contracts
-
-### 3.1 Objective
-
-The library is `analytical_data_platform`.
-
-Pipeline jobs expose a small contract. The current engine is Pandas. A later engine implements the same job and writes the same outputs. Callers do not receive rows, DataFrames, or an in-memory table of records.
-
-Business rules on single values stay ordinary functions:
-
-- Revenue parsing.
-- Date parsing.
-- Company matching.
-- Category normalization.
-
-The engine calls those functions during silver processing. Bronze ingestion does not apply them.
-
-### 3.2 Ingest
-
-Bronze ingest reads a source file, writes Parquet, and returns stats.
-
-```python
-class BronzeIngest(ABC):
-    def ingest(self, request: IngestRequest) -> IngestStats:
-        """Write bronze Parquet and return paths, counts, and a checksum."""
-```
-
-`IngestStats` contains the batch id, source path, SHA-256 checksum, ingestion timestamp, bronze path, optional reject path, record count, and reject count.
-
-The contract does not pass a dataset object through read, filter, join, and write. That shape would force every engine to materialize rows for the caller.
-
-### 3.3 Replacing the engine
-
-Changing the processing engine requires:
-
-1. Implementing the same job.
-2. Updating configuration.
-3. Running the contract tests.
-4. Running the integration tests.
-
-This does not remove differences in SQL dialects, execution, transactions, or distributed processing.
-
-Each silver job uses `transform(request) -> stats` for one dataset. Article silver reads only bronze articles. The star schema joins bronze articles to bronze companies. `show_frames` defaults to false. When true, the engine logs each DataFrame for that dataset. The stats contain the database path, a content checksum, and quality counts, not rows. `write_warehouse(path) -> stats` is not built yet. Bronze stays Parquet, one file per day. Silver is one DuckDB database, `data/20_silver/silver.duckdb`, with one table per dataset, upserted by business key. Gold remains the dimensional warehouse.
-
----
-
-## 4. Repository Structure
-
-Suggested project structure:
-
-```text
-yipitdata-pipeline/
-│
-├── dags/
-│   ├── yipitdata_articles.py
-│   └── yipitdata_companies.py
-│
+analytical-data-platform/
+├── dags/yipitdata_pipeline.py          pipeline DAG
+├── dags/bronze_common.py               shared Airflow settings
+├── dags/hello_world_dag.py             smoke DAG
 ├── src/analytical_data_platform/
-│   ├── contracts/
-│   ├── engines/
-│   ├── jobs/
-│   └── schemas/
-│
-├── semantic/
-│   ├── embedding_service.py
-│   ├── vector_index.py
-│   └── search_service.py
-│
-├── lineage/
-│   └── lineage_config.py
-│
-├── config/
-│   ├── settings.yaml
-│   └── category_mapping.yaml
-│
-├── data/
-│   ├── raw/
-│   ├── bronze/
-│   ├── silver/
-│   ├── gold/
-│   └── exports/
-│
-├── sql/
-│   ├── schemas/
-│   ├── views/
-│   └── queries/
-│
-├── tests/
-│   ├── unit/
-│   ├── integration/
-│   ├── contract/
-│   └── fixtures/
-│
-├── docs/
-│   ├── architecture.md
-│   ├── functional_requirements.md
-│   └── technical_requirements.md
-│
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-│
+│   ├── contracts/                      request and stats types
+│   ├── engines/                        Pandas and DuckDB writers, schemas
+│   ├── jobs/                           one module per dataset
+│   ├── rules/                          revenue, dates, categories, companies, ARR, embeddings
+│   ├── schemas/                        source-file structure
+│   └── lineage/lineage_config.py       OpenLineage asset names
+├── tests/{unit,integration,contract,acceptance}/
+├── context/                            functional, technical, and architecture guides
+├── data/                               local inputs and outputs
+├── .github/workflows/ci-cd.yml
 ├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
-├── README.md
-└── .gitignore
+├── docker-compose.yaml
+├── pyproject.toml
+└── uv.lock
 ```
+
+Dependencies are declared in `pyproject.toml` and locked with `uv.lock`. There is no root `requirements.txt`.
 
 ---
 
-## 5. Data Storage Requirements
+## 3. Job interfaces
 
-### 5.1 File Storage
+`BronzeIngest.ingest(request) -> IngestStats` reads one source file and writes one Parquet dataset. `IngestStats` carries the batch id, source path, SHA-256 checksum, ingestion timestamp, bronze path, optional reject path, record count, and reject count.
 
-The platform must use Parquet for intermediate datasets.
+A file that fails its structural contract raises `SourceStructureError` and writes no Parquet for that file. A malformed record is appended to the reject Parquet. Valid rows are still written.
 
-Suggested structure:
+`transform(request) -> stats` is the silver contract. Article silver reads bronze articles and the conversion-rate bronze file for the same logical date. Company silver reads bronze companies. `show_frames` defaults to false. When true, the engine logs that dataset's frames. The stats contain the database path, a content checksum, and quality counts.
+
+Gold is one load per dataset: `gold_companies`, `gold_dates`, `gold_articles`, `gold_arr_observations`, `gold_embeddings`, `gold_similar_articles`, and `gold_ai_articles`. Each writes its table or export and returns stats. The article load is where company matching runs. It reads `articles` and `companies` from `data/20_silver/silver.duckdb`.
+
+Replacing Pandas means a new implementation of these jobs, contract tests, and a check that the written files match. SQL dialects and transactions still differ by engine.
+
+---
+
+## 4. Storage layout
 
 ```text
 data/
 ├── 00_raw/flat_files/
 │   ├── tech_news/YYYY/MM/DD/tech_news.csv
-│   └── company_metadata/YYYY/MM/DD/company_metadata.json
-│
+│   ├── company_metadata/YYYY/MM/DD/company_metadata.json
+│   └── currency_conversion_dates/YYYY/MM/DD/conversion_rates.json
 ├── 10_bronze/
 │   ├── articles/YYYY/MM/DD/articles.parquet
-│   └── companies/YYYY/MM/DD/companies.parquet
-│
-├── 20_silver/
-│   └── silver.duckdb
-│
-└── gold/
-    ├── warehouse.duckdb
-    └── exports/
+│   ├── companies/YYYY/MM/DD/companies.parquet
+│   └── conversion_rates/YYYY/MM/DD/conversion_rates.parquet
+├── 20_silver/silver.duckdb
+├── 30_gold/
+│   ├── warehouse.duckdb
+│   └── exports/
+└── dlq/
+    ├── dead_letters.duckdb
+    └── exports/unresolved_company_names.csv
 ```
 
-Raw files must remain immutable during normal processing.
+Reject Parquet files, when present, sit next to the bronze dataset as `articles_rejects.parquet` or `companies_rejects.parquet`. Raw files stay immutable during a normal run. The partition order is `dataset/YYYY/MM/DD`.
 
-### 5.2 Warehouse Data Model
+Bronze rows add `source_file`, `source_path`, `source_checksum`, `source_modified_at`, `ingested_at`, `execution_date`, `pipeline_id`, and `batch_id`. CSV fields stay strings.
 
-The Gold layer must contain the following tables.
+`conversion_rates` bronze stores one row per pair with `rate_pair`, `dividend`, and `divisor`. `rules/conversion_rates.py` turns that pair into a `Decimal` USD rate with `dividend / divisor`. Supported currencies are USD, EUR, GBP, and JPY.
 
-**dim_company**
+---
 
-One record per canonical company.
+## 5. Schemas
+
+### 5.1 Silver `articles`
+
+Primary key `article_id`.
+
+| Column | Type |
+|---|---|
+| article_id | VARCHAR |
+| title | VARCHAR |
+| company_name | VARCHAR |
+| published_date | DATE |
+| original_published_date | VARCHAR |
+| date_parse_status | VARCHAR |
+| category | VARCHAR |
+| original_category | VARCHAR |
+| category_status | VARCHAR |
+| arr_usd | BIGINT |
+| original_revenue | VARCHAR |
+| revenue_currency | VARCHAR |
+| conversion_rate | DECIMAL(18, 10) |
+| revenue_parse_status | VARCHAR |
+| summary | VARCHAR |
+| url | VARCHAR |
+| author | VARCHAR |
+| word_count | VARCHAR |
+| is_ai_related | BOOLEAN |
+| source_file | VARCHAR |
+| source_path | VARCHAR |
+| source_checksum | VARCHAR |
+| source_modified_at | TIMESTAMP |
+| ingested_at | TIMESTAMP |
+| execution_date | DATE |
+| pipeline_id | VARCHAR |
+| batch_id | VARCHAR |
+| transform_pipeline_id | VARCHAR |
+| transformed_at | TIMESTAMP |
+
+`is_ai_related` follows the article category. Company attributes are not columns on this table.
+
+### 5.2 Silver `companies`
+
+Primary key `company_id`.
 
 | Column | Type |
 |---|---|
 | company_id | VARCHAR |
 | company_name | VARCHAR |
 | industry | VARCHAR |
-| founded_year | INTEGER |
+| original_industry | VARCHAR |
+| industry_status | VARCHAR |
+| founded_year | BIGINT |
 | headquarters | VARCHAR |
-| employee_count | INTEGER |
+| employee_count | BIGINT |
+| company_size_category | VARCHAR |
+| is_public | BOOLEAN |
+| stock_ticker | VARCHAR |
+| aliases | VARCHAR |
+| source_file | VARCHAR |
+| source_path | VARCHAR |
+| source_checksum | VARCHAR |
+| source_modified_at | TIMESTAMP |
+| ingested_at | TIMESTAMP |
+| execution_date | DATE |
+| pipeline_id | VARCHAR |
+| batch_id | VARCHAR |
+| transform_pipeline_id | VARCHAR |
+| transformed_at | TIMESTAMP |
+
+`company_id` is the SHA-256 of the case-folded canonical name with collapsed whitespace (`rules/companies.py`). Matching uses a separate comparison key in that module. `aliases` is a JSON list of strings filled from `data/reference/company_aliases.csv` (`company_name`, `alias`). The vendor company file does not carry aliases. A `company_name` missing from the company batch fails the silver companies job.
+
+A rerun deletes rows for that `execution_date` and rows whose business key is in the incoming batch, then inserts the batch. If the stored column list differs from the schema above, the table is dropped and created again before the insert. Rerun the dates that must remain after that drop.
+
+### 5.3 Gold tables
+
+Database: `data/30_gold/warehouse.duckdb`.
+
+**dim_company** — one row per silver company. Primary key `company_id`.
+
+| Column | Type |
+|---|---|
+| company_id | VARCHAR |
+| company_name | VARCHAR |
+| industry | VARCHAR |
+| founded_year | BIGINT |
+| headquarters | VARCHAR |
+| employee_count | BIGINT |
 | is_public | BOOLEAN |
 | stock_ticker | VARCHAR |
 
-`company_id` must be deterministic and derived from a stable canonical company identifier.
+**dim_date** — one row per publication date. Primary key `date_day`. Year, quarter, and month used for aggregation come from this table.
 
-**dim_article**
+| Column | Type |
+|---|---|
+| date_day | DATE |
+| year | BIGINT |
+| quarter | BIGINT |
+| month | BIGINT |
 
-One record per source article.
+**dim_article** — one row per silver article, including articles with no usable ARR. Primary key `article_id`.
 
 | Column | Type |
 |---|---|
@@ -333,27 +212,26 @@ One record per source article.
 | summary | VARCHAR |
 | url | VARCHAR |
 | published_date | DATE |
-| publication_year | INTEGER |
-| publication_quarter | INTEGER |
-| publication_month | INTEGER |
 | category | VARCHAR |
 | original_category | VARCHAR |
+| original_company_name | VARCHAR |
 | original_revenue | VARCHAR |
 | arr_usd | BIGINT |
 | revenue_currency | VARCHAR |
+| conversion_rate | DECIMAL(18, 10) |
 | revenue_parse_status | VARCHAR |
 | company_match_status | VARCHAR |
-| company_age | INTEGER |
+| company_match_method | VARCHAR |
+| company_match_score | DOUBLE |
+| company_age | BIGINT |
 | company_size_category | VARCHAR |
 | source_file | VARCHAR |
+| source_checksum | VARCHAR |
+| pipeline_id | VARCHAR |
 | batch_id | VARCHAR |
 | processed_at | TIMESTAMP |
 
-Articles with missing or invalid ARR must remain in this table.
-
-**fact_arr_observation**
-
-One record per valid article ARR observation.
+**fact_arr_observation** — one row per valid article ARR. Primary key `observation_id`, the SHA-256 of `article_id`.
 
 | Column | Type |
 |---|---|
@@ -361,20 +239,18 @@ One record per valid article ARR observation.
 | company_id | VARCHAR |
 | article_id | VARCHAR |
 | observation_date | DATE |
-| publication_year | INTEGER |
-| publication_quarter | INTEGER |
 | arr_usd | BIGINT |
 | original_revenue | VARCHAR |
 | original_currency | VARCHAR |
-| conversion_rate | DECIMAL |
+| conversion_rate | DECIMAL(18, 10) |
 | batch_id | VARCHAR |
 | created_at | TIMESTAMP |
 
-The observation identifier must be deterministic.
+The default load merges on `observation_id`. Equal measurement fields leave `created_at`. Changed measurements update and leave `created_at`. A new id is inserted. An id missing from the current article snapshot is kept. `--full-refresh` deletes the table and inserts the current frame. `dim_company`, `dim_date`, and `dim_article` are always delete-then-insert snapshots of current silver. A gold table whose stored columns differ from this list is dropped and created again on the next load of that table.
 
-**article_embeddings**
+There is no `pipeline_batch` table. Batch identity is `batch_id` and `pipeline_id` on the rows, plus the stats each job returns.
 
-One record per article and embedding model version.
+**article_embeddings** — one row per article and model revision. Primary key `(article_id, model_version)`.
 
 | Column | Type |
 |---|---|
@@ -386,613 +262,169 @@ One record per article and embedding model version.
 | content_hash | VARCHAR |
 | generated_at | TIMESTAMP |
 
-Use DuckDB's array representation for the 384-dimensional embedding.
+`model_version` is `MODEL_REVISION`, not the sentence-transformers package version. The embedding text is `title + ". " + summary`. A reused row keeps its stored `generated_at` when the content hash and revision are unchanged.
 
-Do not create 384 separate database columns.
-
-**pipeline_batch**
-
-Optional operational table for execution tracking.
+**top_similar_articles** — one row per source article and rank. The source article is excluded. Rank is 1 to 3.
 
 | Column | Type |
 |---|---|
+| source_article_id | VARCHAR |
+| rank | INTEGER |
+| recommended_article_id | VARCHAR |
+| similarity_score | DOUBLE |
+
+### 5.4 Views and exports
+
+`latest_company_arr` and `quarterly_company_arr` are defined in `gold_schema.py`. Latest ARR is one row per company by `observation_date`, then `article_id`. Quarterly ARR joins `dim_date` and keeps the latest observation in each company, year, and quarter. Both views omit null `company_id` and null `observation_date`. They do not sum `arr_usd`.
+
+CSV exports under `data/30_gold/exports/`:
+
+- `dim_company.csv`, `dim_date.csv`, `dim_article.csv`, `fact_arr_observation.csv`
+- `latest_arr.csv`, `quarterly_arr.csv`
+- `article_embeddings.csv`, `top_similar_articles.csv`
+- `ai_articles_enriched.csv`
+
+Exports are written to a temporary file and then replace the destination. The AI extract columns are `AI_EXPORT_COLUMNS` in `gold_schema.py`. Filter rules are FR-012.
+
+### 5.5 Dead letters
+
+`data/dlq/dead_letters.duckdb`, table `dead_letters`.
+
+| Column | Type |
+|---|---|
+| phase | VARCHAR |
+| dataset | VARCHAR |
+| reason_code | VARCHAR |
+| entity_id | VARCHAR |
 | batch_id | VARCHAR |
-| source_checksum | VARCHAR |
-| pipeline_version | VARCHAR |
-| processing_mode | VARCHAR |
-| started_at | TIMESTAMP |
-| completed_at | TIMESTAMP |
-| status | VARCHAR |
-| records_processed | INTEGER |
-| records_inserted | INTEGER |
-| records_updated | INTEGER |
-| records_rejected | INTEGER |
+| pipeline_id | VARCHAR |
+| execution_date | DATE |
+| recorded_at | TIMESTAMP |
+| payload | VARCHAR |
 
-### 5.3 Analytical Views
+Each job deletes and inserts only its own `phase` and `dataset` in one transaction. Callers receive the path, checksum, and count.
 
-**Latest ARR**
+| Job | phase | dataset | reason_code |
+|---|---|---|---|
+| Article dimension | gold | dim_article | `AMBIGUOUS`, `UNMATCHED` |
+| ARR observations | gold | fact_arr_observation | `MISSING_ARR`, `INVALID_ARR` |
+| Embeddings | gold | article_embeddings | `INVALID_EMBEDDING` |
 
-Select the most recent observation per company.
-
-```sql
-SELECT
-    company_id,
-    arr_usd,
-    observation_date,
-    article_id
-FROM fact_arr_observation
-QUALIFY ROW_NUMBER() OVER (
-    PARTITION BY company_id
-    ORDER BY observation_date DESC, article_id DESC
-) = 1;
-```
-
-**Quarterly ARR**
-
-Select the most recent observation for each company and calendar quarter.
-
-```sql
-SELECT
-    company_id,
-    publication_year,
-    publication_quarter,
-    arr_usd,
-    observation_date,
-    article_id
-FROM fact_arr_observation
-QUALIFY ROW_NUMBER() OVER (
-    PARTITION BY
-        company_id,
-        publication_year,
-        publication_quarter
-    ORDER BY
-        observation_date DESC,
-        article_id DESC
-) = 1;
-```
-
-These views must not sum ARR observations.
+`dim_company` and `dim_date` write no dead-letter rows. The unresolved-name CSV is flattened from the `dim_article` payload. OpenLineage asset: `dlq.dead_letters`.
 
 ---
 
-## 6. Data Processing Requirements
+## 6. Processing modules
 
-### 6.1 Revenue Parser
+| Rule | Module | Result |
+|---|---|---|
+| Revenue to integer USD | `rules/revenue.py` `parse_revenue` | `RevenueParse`: original value, integer USD or null, currency, conversion rate, status, error |
+| Publication date | `rules/dates.py` `coerce_date` | A `date`, or null. Status is `MISSING` or `INVALID`. Policy is FR-003. |
+| Category and industry labels | `rules/categories.py` `DEFAULT_CATEGORY_MAPPING` | Normalized taxonomy value plus a mapped or unmapped status |
+| Company match | `rules/companies.py` | Comparison key, then exact name, alias, slash consensus, and RapidFuzz. Status, method, score, and `company_id` |
+| Age and size | `rules/enrichment.py` | `company_age`, `company_size`. Bands are `COMPANY_SIZE_BANDS` |
+| Observation id and valid ARR | `rules/arr.py` | SHA-256 of `article_id`. Valid observations are status `VALID` and an integer amount |
+| Embedding text and hash | `rules/embeddings.py` | 384-d vector checks, content hash |
 
-Implement a dedicated revenue parser in the domain layer.
-
-The parser must:
-
-- Support currency symbols and currency codes.
-- Support B, M, and K suffixes.
-- Support full numeric values.
-- Support revenue ranges.
-- Apply configured currency conversion rates.
-- Return normalized integer values.
-- Return parsing status and error information.
-
-The parser must return a structured result rather than only a numeric value.
-
-Example:
-
-```python
-{
-    "original_value": "€2.1B",
-    "normalized_value": 2310000000,
-    "currency": "EUR",
-    "conversion_rate": 1.1,
-    "status": "VALID",
-    "error": None
-}
-```
-
-### 6.2 Date Parser
-
-Implement a dedicated date parser.
-
-Requirements:
-
-- Support configured date formats.
-- Normalize to Python `date` objects.
-- Preserve the original value.
-- Return a validation status.
-- Reject ambiguous values unless the configured format policy resolves them.
-
-### 6.3 Company Matcher
-
-Use:
-
-- Exact normalized name matching.
-- Explicit aliases.
-- RapidFuzz for fuzzy matching.
-
-Matching thresholds must be configurable.
-
-The matching output must contain:
-
-- Canonical company identifier.
-- Matching method.
-- Similarity score.
-- Matching status.
-
-### 6.4 Data Quality
-
-Implement reusable validation components.
-
-Examples:
-
-- Required column validation.
-- Data type validation.
-- Null checks.
-- Revenue parsing validation.
-- Date validation.
-- Company resolution validation.
-- Primary key uniqueness.
-- Referential integrity.
-- ARR fact consistency.
-
-Validation must distinguish between:
-
-- Pipeline-blocking errors.
-- Record-level errors.
-- Warnings.
+Match thresholds default to 95 (accept) and 85 (review) on `run_gold_articles`. A score in the review band stays ambiguous and does not receive a company id. Thresholds are arguments on that job.
 
 ---
 
-## 7. Semantic Search Requirements
+## 7. Semantic search
 
-### 7.1 Embedding Model
+`find_similar_articles(warehouse_path, query_text, top_k=5, filters=None)` in `engines/similar_articles.py` is a read. It embeds the query with the pinned model, joins `article_embeddings` to `dim_article` and `dim_company`, applies `SimilarityFilters`, then orders with `array_cosine_similarity`. `find_similar_to_article(warehouse_path, article_id, top_k=5, filters=None)` uses the embedding stored for that article and excludes that article id. It does not call the model.
 
-Default model:
+`SimilarityFilters` fields: `published_from`, `published_to` (both inclusive), `category`, `industry`, `company_name`, `minimum_arr_usd` (`arr_usd` greater than or equal), `company_size`, `ai_related`, and `arr_greater_than` (`arr_usd` strictly greater). When `ai_related` is true the SQL keeps a row when `category` or `industry` is `AI_ML`. Category and industry equality filters still apply on their own when `ai_related` is false.
 
-`sentence-transformers/all-MiniLM-L6-v2`
-
-Expected embedding dimension: 384.
-
-Input text:
-
-`title + ". " + summary`
-
-Embeddings must be normalized and stored as float32-compatible vectors.
-
-### 7.2 Embedding Lifecycle
-
-Before generating an embedding:
-
-1. Calculate a content hash from title and summary.
-2. Compare it with the stored hash.
-3. Check the model version.
-4. Reuse the existing embedding when both are unchanged.
-5. Regenerate when content or model version changes.
-
-### 7.3 Similarity Search
-
-Use cosine similarity.
-
-DuckDB supports array operations that can be used to calculate similarity:
-
-```sql
-SELECT
-    article_id,
-    array_cosine_similarity(
-        embedding,
-        ?::FLOAT[384]
-    ) AS similarity
-FROM article_embeddings
-ORDER BY similarity DESC
-LIMIT ?;
-```
-
-The exact query must be validated against the selected DuckDB version and embedding representation.
-
-For the initial dataset, exact similarity calculations using NumPy or DuckDB are sufficient.
-
-An approximate nearest-neighbor index is not required.
-
-### 7.4 Top Similar Articles
-
-For each article:
-
-1. Calculate similarities against other article embeddings.
-2. Exclude the article itself.
-3. Rank by similarity.
-4. Select the top three.
-5. Persist article identifiers and scores.
+The gold similar-article job writes `top_similar_articles` with DuckDB cosine similarity on the stored vectors, excluding the source article, rank 1 to 3. It runs after embeddings and before the AI export.
 
 ---
 
-## 8. Airflow Orchestration Requirements
+## 8. Airflow
 
-### 8.1 DAG Design
-
-Create one DAG per dataset. The live DAGs are `yipitdata_articles` and `yipitdata_companies`. Each DAG orchestrates that dataset's use cases and does not contain business logic. The silver task depends on the bronze task. Do not add a layer DAG or a task that writes every dataset.
-
-### 8.2 Task Sequence
+DAG `yipitdata_pipeline`. Task groups `bronze`, `silver`, and `gold`. Schedule `@daily`, `catchup=False`, `max_active_runs=1`. Tasks return stats dictionaries. XCom is limited to that payload.
 
 ```text
-bronze_ingestion
-      |
-validate_sources
-      |
-normalize_articles
-      |
-resolve_companies
-      |
-enrich_articles
-      |
-validate_silver
-      |
-update_dim_company
-      |
-update_dim_article
-      |
-update_arr_observations
-      |
-generate_embeddings
-      |
-validate_embeddings
-      |
-calculate_similarity
-      |
-generate_exports
-      |
-final_data_quality
+bronze.ingest_articles          )
+bronze.ingest_companies         )  may run together
+bronze.ingest_conversion_rates  )
+        |
+        +-- silver.transform_companies          after ingest_companies
+        |
+        +-- silver.transform_articles           after articles, rates, and transform_companies
+                    |
+                    v
+            gold.load_dim_company
+                    |
+            gold.load_dim_date
+                    |
+            gold.load_dim_article
+                    |
+            gold.load_arr_observations
+                    |
+            gold.generate_article_embeddings
+                    |
+            gold.load_top_similar_articles
+                    |
+            gold.export_ai_articles
 ```
 
-### 8.3 Airflow Implementation Rules
+Tasks that write the same DuckDB file are chained. Do not add a task that writes every dataset, and do not add a second pipeline DAG.
 
-- Keep the DAG definition lightweight.
-- Delegate business logic to `analytical_data_platform` jobs.
-- Use XCom only for small metadata and references.
-- Do not pass Pandas DataFrames through XCom.
-- Make tasks safe to retry.
-- Use deterministic identifiers.
-- Record execution and batch metadata.
-- Use explicit task dependencies.
+`find_similar_articles` is not a task.
 
-### 8.4 Processing Modes
+---
 
-The application should support:
+## 9. Lineage assets
 
-| Mode | Description |
+Declared in `lineage/lineage_config.py`:
+
+`tech_news.csv`, `company_metadata.json`, `conversion_rates.json`, `bronze.articles`, `bronze.companies`, `bronze.conversion_rates`, `silver.articles`, `silver.companies`, `gold.dim_company`, `gold.dim_date`, `gold.dim_article`, `gold.fact_arr_observation`, `gold.latest_arr`, `gold.quarterly_arr`, `gold.article_embeddings`, `gold.top_similar_articles`, `gold.ai_articles_enriched`, `dlq.dead_letters`.
+
+Marquez receives events when Compose is running and `AIRFLOW__OPENLINEAGE__TRANSPORT` is the Marquez HTTP endpoint (`http://marquez:5000`, path `api/v1/lineage`). Provider versions stay compatible with Airflow 3.4.0. Column-level lineage is not assumed for Pandas or DuckDB transforms.
+
+---
+
+## 10. Configuration
+
+| Setting | Where |
 |---|---|
-| FULL_REFRESH | Rebuild derived datasets from source data. |
-| INCREMENTAL | Process new or changed source records. |
-| BACKFILL | Reprocess a defined historical date range. |
+| Airflow, Postgres, OpenLineage, host ports | `.env`, copied from `.env.sample`. Do not commit `.env`. |
+| Currency factors | `conversion_rates.json` for the logical date |
+| Category taxonomy | `DEFAULT_CATEGORY_MAPPING` in `rules/categories.py` |
+| Company size bands | `COMPANY_SIZE_BANDS` in `rules/enrichment.py` |
+| Match thresholds | `accept_threshold` and `review_threshold` on the article gold job |
+| Embedding model and revision | `MODEL_NAME` and `MODEL_REVISION` in `rules/embeddings.py` |
+| AI extract cutoff | FR-012 and `rules/ai_articles.py` |
 
-Publication date and ingestion timestamp must be treated as separate concepts.
-
-Late-arriving articles must be supported even when their publication dates are historical.
-
-### 8.5 DuckDB Concurrency
-
-The initial implementation must coordinate writes to the DuckDB database.
-
-Avoid multiple parallel Airflow tasks writing to the same DuckDB file.
-
-Use a single coordinated writer or explicit serialization for warehouse updates.
+There is no `config/settings.yaml` catalog. `config/airflow.cfg` is the Airflow config file.
 
 ---
 
-## 9. OpenLineage and Marquez Requirements
+## 11. Tests and CI
 
-OpenLineage must be integrated with Airflow through a compatible provider.
-
-Marquez will serve as the lineage backend.
-
-The implementation must:
-
-- Capture DAG and task execution metadata.
-- Declare logical input datasets.
-- Declare logical output datasets.
-- Associate datasets with processing runs.
-- Record relevant execution status.
-
-Expected lineage:
-
-```text
-tech_news.csv
-      |
-      v
-bronze.articles
-      |
-      v
-silver.articles
-      |
-      v
-gold.dim_article
-      |
-      +----------------------+
-      |                      |
-      v                      v
-gold.fact_arr_observation   article_embeddings
-      |                      |
-      v                      v
-latest_arr                 top_similar_articles
-      |
-      v
-quarterly_arr
-```
-
-Custom Python and DuckDB operations may require explicit dataset declarations, custom extractors, or manual instrumentation.
-
-Do not assume that OpenLineage automatically discovers all Pandas transformations, DuckDB dependencies, or column-level lineage.
-
-Provider versions must be pinned to versions compatible with the selected Airflow release.
-
----
-
-## 10. Codacy and Code Quality Requirements
-
-Codacy must be integrated into the repository.
-
-Its responsibilities include:
-
-- Static code analysis.
-- Maintainability checks.
-- Code complexity analysis.
-- Security and error-prone pattern detection.
-- Code duplication detection.
-- Test coverage reporting.
-- Pull request quality checks.
-
-Additional tools:
-
-| Tool | Responsibility |
+| Layer | Covers |
 |---|---|
-| Ruff | Python linting and formatting |
-| Pytest | Automated testing |
-| Coverage.py | Test coverage measurement |
-| Codacy | Centralized quality analysis |
-| GitHub Actions | CI orchestration |
+| Unit | Rules: revenue, dates, categories, matching, age, size, ARR identity, embedding checks |
+| Contract | A job implementation returns stats and writes the agreed schema |
+| Integration | Parquet bronze, DuckDB silver and gold, exports |
+| Acceptance | Source examples and the required CSV shapes |
 
-Suggested quality gates:
-
-- No failing unit tests.
-- No critical security findings.
-- No unresolved critical code quality issues.
-- Defined minimum test coverage.
-- Successful Docker build.
-
-Codacy is a development and CI/CD component, not a runtime dependency of the data pipeline.
+`.github/workflows/ci-cd.yml` runs on pull requests and pushes to `main`: Ruff, Pytest with coverage, Codacy. The Docker image is built on those events and pushed to Docker Hub only on a push to `main`.
 
 ---
 
-## 11. Testing Requirements
+## 12. Completion
 
-### 11.1 Unit Tests
+The technical build is complete when:
 
-Test domain logic independently.
+1. Jobs return stats and paths.
+2. Rules in `rules/` do not import Pandas or DuckDB.
+3. The schemas in §5 are the tables and exports on disk.
+4. `yipitdata_pipeline` runs the task order in §8.
+5. Embeddings and `find_similar_articles` work against `warehouse.duckdb`.
+6. OpenLineage assets are declared, and Marquez shows them when Compose is running.
+7. Ruff, Pytest, and Codacy run in CI.
+8. A second run with the same inputs does not duplicate business keys.
 
-Required areas:
-
-- Revenue parser.
-- Currency conversion.
-- Range midpoint calculations.
-- Date parser.
-- Category normalization.
-- Company matching.
-- Company age calculation.
-- Company size classification.
-- AI article filtering.
-
-### 11.2 Integration Tests
-
-Test interactions between:
-
-- Pandas adapters and Parquet storage.
-- DuckDB repositories and warehouse tables.
-- Embedding generation and persistence.
-- Semantic search and similarity calculations.
-- Airflow tasks and application services.
-
-### 11.3 Contract Tests
-
-Every adapter implementation must satisfy the same relevant interface contracts.
-
-Examples:
-
-- Read and write behavior.
-- Upsert behavior.
-- Duplicate handling.
-- Schema consistency.
-- Type preservation.
-- Transaction consistency.
-- Error handling.
-
-These tests are essential when introducing Spark or Delta Lake adapters.
-
-### 11.4 End-to-End Tests
-
-Execute the pipeline using the supplied source files and validate:
-
-- Expected datasets are generated.
-- Expected schemas are present.
-- Business rules are respected.
-- No duplicate records are created.
-- Semantic search returns valid results.
-- CSV exports contain the expected columns and filtering behavior.
-
----
-
-## 12. Idempotency and Reliability
-
-The implementation must support safe retries and repeated execution.
-
-Technical requirements:
-
-1. Generate deterministic identifiers for companies and articles.
-2. Use stable keys for ARR observations.
-3. Implement repository-level upsert operations.
-4. Use content hashes to detect unchanged records.
-5. Avoid duplicate embeddings.
-6. Use transactions where supported.
-7. Write CSV exports to temporary files before replacing final files.
-8. Preserve the last successful output if an export fails.
-
-Airflow retries alone do not guarantee idempotency. The application and persistence layers must enforce it.
-
----
-
-## 13. Configuration Management
-
-Business mappings and runtime configuration must be externalized.
-
-Suggested configuration:
-
-```text
-config/
-├── settings.yaml
-├── category_mapping.yaml
-├── currency_rates.yaml
-└── company_matching.yaml
-```
-
-Configuration should include:
-
-- Processing engine.
-- Warehouse implementation.
-- Storage implementation.
-- Vector store.
-- Lineage backend.
-- Currency conversion rates.
-- Category mappings.
-- Company matching thresholds.
-- Embedding model.
-- Export filters.
-
-Environment-specific settings and credentials must not be committed to source control.
-
----
-
-## 14. CI/CD Requirements
-
-GitHub Actions must execute automated validation on pull requests and relevant branch updates.
-
-Suggested workflow:
-
-```text
-Git Push / Pull Request
-          |
-          v
-Install Dependencies
-          |
-          v
-Ruff Checks
-          |
-          v
-Unit Tests
-          |
-          v
-Integration Tests
-          |
-          v
-Coverage Report
-          |
-          v
-Codacy Analysis
-          |
-          v
-Docker Build
-          |
-          v
-Build Validation
-```
-
-The pipeline must fail when mandatory quality gates are not met.
-
-Docker images should provide a reproducible runtime environment.
-
----
-
-## 15. Deployment and Execution
-
-The initial solution must be executable locally using Docker.
-
-Docker Compose should provide the required runtime services, including:
-
-- Airflow.
-- Marquez.
-- The data pipeline runtime.
-
-DuckDB and local Parquet storage can be mounted through persistent volumes.
-
-The execution environment must provide access to the source files and generated exports.
-
-The README must document:
-
-- Prerequisites.
-- Environment configuration.
-- Installation.
-- Docker execution.
-- Airflow access.
-- Pipeline execution.
-- Output locations.
-- Test execution.
-- Troubleshooting.
-
----
-
-## 16. Future Migration Strategy
-
-The architecture must support future infrastructure changes.
-
-| Current Technology | Potential Replacement |
-|---|---|
-| Pandas | Apache Spark |
-| DuckDB | Delta Lake |
-| Local filesystem | Amazon S3 |
-| DuckDB vector storage | Qdrant or another vector database |
-| Local execution | Distributed execution environment |
-
-Migration principles:
-
-1. Keep single-value business rules independent of the engine.
-2. Implement a new engine for the existing job instead of returning rows to the caller.
-3. Preserve the job contract where it still returns stats and paths.
-4. Validate the new engine through contract tests.
-5. Run integration and regression tests.
-6. Validate schema and data compatibility.
-7. Compare output correctness between implementations.
-
-Migration is not expected to be completely transparent. SQL dialects, transaction semantics, execution models, and schema evolution differ between technologies.
-
-The architecture should minimize the impact of those differences on business logic.
-
----
-
-## 17. Technical Completion Criteria
-
-The technical implementation will be considered complete when:
-
-1. Pipeline jobs return stats and paths, and callers do not receive rows.
-2. Single-value business rules do not import Pandas or DuckDB.
-3. Pandas and DuckDB adapters are functional.
-4. The warehouse schema is implemented.
-5. The Airflow DAG successfully orchestrates the pipeline.
-6. Data is persisted in Parquet and DuckDB.
-7. Semantic embeddings are generated and stored.
-8. Similarity search is functional.
-9. OpenLineage events are delivered to Marquez.
-10. Codacy and automated quality checks are integrated.
-11. Unit, integration, contract, and end-to-end tests are available.
-12. Pipeline execution is idempotent.
-13. Docker execution is documented and reproducible.
-14. All required CSV exports are generated.
-
----
-
-## 18. Architectural Principles
-
-The following principles should guide implementation decisions:
-
-- Business logic must not depend on infrastructure.
-- Airflow must orchestrate, not implement, business rules.
-- A new engine can replace Pandas or DuckDB by implementing the same job.
-- Source data must remain traceable.
-- Invalid business data must not be silently converted into valid values.
-- Historical observations must be preserved.
-- Every transformation must be testable.
-- Data quality must be measurable.
-- A new engine implements the existing job contract.
-- Complexity must be proportional to the dataset and expected workload.
+Functional completion is the acceptance list in `context/functional_requirements.md` §4.

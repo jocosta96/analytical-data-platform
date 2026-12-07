@@ -1,23 +1,23 @@
 ---
-description: One pipeline job and one Airflow DAG per dataset.
+description: One pipeline job per dataset. One Airflow DAG runs them in task groups.
 alwaysApply: true
 ---
 
-# One dataset per job and DAG
+# One dataset per job
 
 A dataset is one business entity, such as articles or companies.
 
 - A job reads its inputs, writes that one dataset, and returns stats for that dataset.
 - A job may read another dataset as an input. It must not write that other dataset.
 - Do not add a job, use case, or function that ingests or transforms every dataset in one call.
-- One Airflow DAG owns one dataset. Its tasks are the stages for that dataset. The silver task depends on the bronze task in that DAG.
-- Do not add a DAG whose purpose is a layer, such as all bronze datasets or all silver datasets.
+- `yipitdata_pipeline` is the only pipeline DAG. Bronze, silver, and gold are task groups inside it. Each task calls one dataset job.
+- Chain tasks that write the same DuckDB file. Silver companies finish before silver articles. The gold tasks run one after another after silver.
 - Quality reports produced while building a dataset stay with that dataset's job.
 
 ```python
 # Bad: one call writes articles and companies
 ingest_all(articles_source, companies_source)
 
-# Good: the articles DAG ingests articles, then transforms articles
+# Good: one task per dataset, ordered inside the pipeline DAG
 ingest_articles() >> transform_articles()
 ```

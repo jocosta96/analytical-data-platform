@@ -1,5 +1,6 @@
 """Pandas engines that write one silver dataset and return transform stats."""
 
+import csv
 import hashlib
 import logging
 from collections.abc import Callable, Mapping
@@ -33,6 +34,7 @@ from analytical_data_platform.engines.silver_schema import (
 )
 from analytical_data_platform.errors import SilverInputError
 from analytical_data_platform.rules.categories import DEFAULT_CATEGORY_MAPPING
+from analytical_data_platform.rules.companies import group_company_aliases
 from analytical_data_platform.rules.conversion_rates import currency_rates_from_rows
 
 logger = logging.getLogger(__name__)
@@ -86,9 +88,11 @@ class PandasCompanySilver(CompanySilverTransform):
 
     def transform(self, request: CompanySilverRequest) -> CompanySilverStats:
         transformed_at = self._clock()
+        bronze = _read_bronze(request.companies_bronze_path, COMPANY_REQUIRED)
         companies = build_company_frame(
-            _read_bronze(request.companies_bronze_path, COMPANY_REQUIRED),
+            bronze,
             self._categories,
+            aliases_by_name=_aliases_for(request.aliases_path, bronze),
             pipeline_id=request.pipeline_id,
             transformed_at=transformed_at,
             show_frames=request.show_frames,
@@ -155,9 +159,7 @@ def _article_stats(
         database_path=request.database_path,
         articles_checksum=articles_checksum,
         articles_bronze_checksum=_sha256(request.articles_bronze_path),
-        conversion_rates_bronze_checksum=_sha256(
-            request.conversion_rates_bronze_path
-        ),
+        conversion_rates_bronze_checksum=_sha256(request.conversion_rates_bronze_path),
         transformed_at=transformed_at,
         article_count=len(articles),
         valid_revenue_count=_status_count(articles, "revenue_parse_status", "VALID"),
@@ -179,6 +181,27 @@ def _article_stats(
         unmapped_category_count=_status_count(articles, "category_status", "UNMAPPED"),
         ai_related_count=_ai_count(articles),
     )
+
+
+def _aliases_for(path: Path, bronze: pd.DataFrame) -> Mapping[str, tuple[str, ...]]:
+    catalog = {str(name).strip() for name in bronze["company_name"].tolist()}
+    try:
+        grouped = group_company_aliases(_alias_rows(path), catalog)
+    except (OSError, UnicodeError, ValueError, csv.Error) as exc:
+        raise SilverInputError(str(path), str(exc)) from exc
+    return grouped
+
+
+def _alias_rows(path: Path) -> list[tuple[str, str]]:
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames is None or not {"company_name", "alias"}.issubset(
+            reader.fieldnames
+        ):
+            raise ValueError("Alias file must have company_name and alias columns.")
+        return [
+            (row.get("company_name") or "", row.get("alias") or "") for row in reader
+        ]
 
 
 def _company_stats(

@@ -1,5 +1,6 @@
 """Silver DataFrame blocks. Pandas stays in this engine module."""
 
+import json
 import logging
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -40,6 +41,7 @@ def build_company_frame(
     companies: pd.DataFrame,
     mapping: Mapping[str, str],
     *,
+    aliases_by_name: Mapping[str, tuple[str, ...]],
     pipeline_id: str,
     transformed_at: datetime,
     show_frames: bool,
@@ -47,7 +49,11 @@ def build_company_frame(
     """Standardize the company dataset only."""
     _preview("bronze_companies", companies, show_frames)
     companies_out = _standardize_companies(
-        companies, mapping, pipeline_id, transformed_at
+        companies,
+        mapping,
+        aliases_by_name,
+        pipeline_id,
+        transformed_at,
     )
     _preview("companies_standardized", companies_out, show_frames)
     return companies_out
@@ -147,6 +153,7 @@ def _with_ai(frame: pd.DataFrame) -> pd.DataFrame:
 def _standardize_companies(
     frame: pd.DataFrame,
     mapping: Mapping[str, str],
+    aliases_by_name: Mapping[str, tuple[str, ...]],
     pipeline_id: str,
     transformed_at: datetime,
 ) -> pd.DataFrame:
@@ -160,7 +167,7 @@ def _standardize_companies(
         original_industry=[item.original_value for item in parsed],
         industry=[display_label(item) for item in parsed],
         industry_status=[item.status for item in parsed],
-        aliases=_alias_text(frame),
+        aliases=_alias_lists(frame, aliases_by_name),
         founded_year=pd.to_numeric(frame["founded_year"], errors="coerce").astype(
             "Int64"
         ),
@@ -216,10 +223,15 @@ def _preview(block: str, frame: pd.DataFrame, show_frames: bool) -> None:
     )
 
 
-def _alias_text(frame: pd.DataFrame) -> list[str | None]:
-    if "aliases" not in frame.columns:
-        return [None for _row in range(len(frame))]
-    return [None if value is None else str(value) for value in _cells(frame["aliases"])]
+def _alias_lists(
+    frame: pd.DataFrame,
+    aliases_by_name: Mapping[str, tuple[str, ...]],
+) -> list[str | None]:
+    lists: list[str | None] = []
+    for name in _cells(frame["company_name"]):
+        aliases = aliases_by_name.get(str(name).strip(), ())
+        lists.append(None if not aliases else json.dumps(list(aliases)))
+    return lists
 
 
 def _cells(series: pd.Series) -> list[object]:
