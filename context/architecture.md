@@ -169,5 +169,6 @@ OpenLineage asset names are declared in `src/analytical_data_platform/lineage/li
 | Merge the fact, replace the dimensions | Dimensions describe the current cleaned snapshot. Observations are history and survive a file that no longer contains an old article. |
 | DuckDB cosine similarity | The corpus is the local article set. An approximate index can wait until latency requires it. |
 | Dead letters beside the medallion | Rejects have a reason code and a payload. They are not mixed into the fact and they are not silent zeros. |
+| GitHub Actions for CI/CD | `.github/workflows/ci-cd.yml` runs Ruff, Pytest, and Codacy on pull requests and on `main`, then builds the image. Docker Hub receives the image only from `main`. CI does not write the warehouse. |
 
 Spark, Delta Lake, Unity Catalog, object storage, and a separate vector database are deferred. Unity Catalog does not catalog this DuckDB file. Replacing the engine means a new implementation of the existing jobs, contract tests, and a check that the written data matches.

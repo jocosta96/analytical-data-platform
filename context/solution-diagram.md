@@ -1,10 +1,10 @@
 # Solution diagram
 
-Interview view of the YipitData pipeline: six parts that meet only on a contract, then the medallion write order.
+Interview view of the YipitData pipeline: seven parts that meet only on a contract, then the medallion write order.
 
-## Six separate parts
+## Seven separate parts
 
-Orchestration orders work. Jobs are the contract. Compute runs one engine. Rules are ordinary functions. Storage holds files. Observability records the run. None of them contains the others.
+Orchestration orders work. Jobs are the contract. Compute runs one engine. Rules are ordinary functions. Storage holds files. Observability records the run. CI/CD checks the code and publishes the image. None of them contains the others.
 
 ```mermaid
 flowchart LR
@@ -14,6 +14,7 @@ flowchart LR
   rules["Rules<br/>rules/<br/>one value at a time<br/>ARR, dates, company match<br/>no files, no frames"]
   storage["Storage<br/>data/<br/>Parquet, DuckDB, CSV<br/>landing through gold<br/>no schedule, no rules"]
   obs["Observability<br/>lineage/<br/>logs, stats, OpenLineage<br/>Marquez when transport is set<br/>lineage is not the warehouse"]
+  cicd["CI/CD<br/>.github/workflows/ci-cd.yml<br/>Ruff, Pytest, Codacy<br/>image build on PR and main<br/>Docker Hub push on main only"]
 
   orch -->|"one task"| jobs
   jobs -->|"one engine"| compute
@@ -21,9 +22,10 @@ flowchart LR
   compute -->|"writes files"| storage
   jobs -->|"logs and asset events"| obs
   jobs -.->|"stats only"| orch
+  cicd -.->|"checks the code"| jobs
 ```
 
-A schedule change, a job change, a new engine, a rule change, a file-layout change, and a lineage-backend change do not have to land together. Replacing Pandas means a new engine for the same job, the same functions in `rules/`, and the same stats.
+A schedule change, a job change, a new engine, a rule change, a file-layout change, a lineage-backend change, and a CI change do not have to land together. Replacing Pandas means a new engine for the same job, the same functions in `rules/`, and the same stats. CI does not write the warehouse.
 
 ## What the requirements ask the architecture to solve
 
@@ -99,7 +101,7 @@ flowchart TB
   dc -.->|"read"| search
 ```
 
-The six parts stay separate through the medallion. Airflow still only orders tasks. Each task still calls one job. The engine still calls `rules/` and still writes one dataset's files.
+The seven parts stay separate through the medallion. Airflow still only orders tasks. Each task still calls one job. The engine still calls `rules/` and still writes one dataset's files.
 
 ## Warehouse entities
 
@@ -165,6 +167,7 @@ erDiagram
 - [Engines](../src/analytical_data_platform/engines/)
 - [Rules](../src/analytical_data_platform/rules/)
 - [OpenLineage assets](../src/analytical_data_platform/lineage/lineage_config.py)
+- [CI/CD workflow](../.github/workflows/ci-cd.yml)
 - [Data files](../data/)
 - [Interview walkthrough](../humans_only/presentation.md)
 - [Runbook](../humans_only/runbook.md)
