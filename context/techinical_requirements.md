@@ -48,9 +48,9 @@ The assignment contains approximately 750 articles.
 
 For this volume, Pandas and DuckDB provide sufficient processing and analytical capabilities.
 
-Apache Spark and Delta Lake are intentionally excluded from the initial implementation.
+Apache Spark and Delta Lake are intentionally excluded from the initial implementation. Unity Catalog is deferred with them. Unity Catalog OSS catalogs Delta and Iceberg tables and does not catalog this DuckDB file. Neither Delta Lake nor Unity Catalog supplies the unresolved-name report, cosine search, or delivery of OpenLineage events to Marquez.
 
-However, the architecture must provide abstraction boundaries that allow these technologies to be introduced later without rewriting the business rules.
+The architecture must provide abstraction boundaries that allow a later engine to implement the same jobs without rewriting the single-value business rules. That migration is §16. It is not part of this build.
 
 ---
 
@@ -377,6 +377,8 @@ One record per valid article ARR observation.
 
 The observation identifier must be deterministic.
 
+The default load merges on `observation_id`. The same id and the same ARR fields leave the row, including `created_at`. Changed measurement columns (`company_id`, `article_id`, `observation_date`, `arr_usd`, `original_revenue`, `original_currency`, `conversion_rate`, `batch_id`) are updated and `created_at` stays. A new id is inserted. An id absent from the current article dimension is kept. An explicit full refresh deletes the table and inserts the current frame. `dim_company`, `dim_date`, and `dim_article` stay delete-then-insert snapshots.
+
 **article_embeddings**
 
 One record per article and embedding model version.
@@ -394,6 +396,21 @@ One record per article and embedding model version.
 Use DuckDB's array representation for the 384-dimensional embedding.
 
 Do not create 384 separate database columns.
+
+`model_version` is the pinned model revision stored next to `MODEL_NAME` in `rules/embeddings.py`. For `sentence-transformers/all-MiniLM-L6-v2` that revision is `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`. It is not the sentence-transformers package version. A reused row keeps its stored `generated_at`.
+
+**top_similar_articles**
+
+One row per source article and recommendation. The source article is excluded. Rank is 1 to 3.
+
+| Column | Type |
+|---|---|
+| source_article_id | VARCHAR |
+| rank | INTEGER |
+| recommended_article_id | VARCHAR |
+| similarity_score | DOUBLE |
+
+The CSV is `data/30_gold/exports/top_similar_articles.csv`. The gold task runs after embeddings and before the AI export because it writes `warehouse.duckdb`.
 
 **pipeline_batch**
 
@@ -459,6 +476,36 @@ QUALIFY ROW_NUMBER() OVER (
 ```
 
 These views must not sum ARR observations.
+
+### 5.4 Dead letters
+
+`data/dlq/dead_letters.duckdb`, table `dead_letters`, sits outside the numbered medallion folders. The phase is a column. The original fields live in a JSON payload.
+
+| Column | Type |
+|---|---|
+| phase | VARCHAR |
+| dataset | VARCHAR |
+| reason_code | VARCHAR |
+| entity_id | VARCHAR |
+| batch_id | VARCHAR |
+| pipeline_id | VARCHAR |
+| execution_date | DATE |
+| recorded_at | TIMESTAMP |
+| payload | VARCHAR |
+
+Each job deletes and inserts only its own `phase` and `dataset` in one transaction. Callers receive the dead-letter path, checksum, and count, not the payload rows.
+
+This slice writes gold rows only:
+
+| Job | phase | dataset | reason_code |
+|---|---|---|---|
+| Article dimension | gold | dim_article | AMBIGUOUS, UNMATCHED |
+| ARR observations | gold | fact_arr_observation | MISSING_ARR, INVALID_ARR |
+| Embeddings | gold | article_embeddings | INVALID_EMBEDDING |
+
+`dim_company` and `dim_date` write no dead-letter rows. Bronze reject Parquet under `data/10_bronze/.../*_rejects.parquet` stays in place. Silver does not write this table and still raises when `article_id` or `company_id` is missing. The AI export filters are not dead letters. A kept historical ARR observation is not a dead-letter row.
+
+The FR-005 CSV is `data/dlq/exports/unresolved_company_names.csv`, flattened from the gold `dim_article` payload. OpenLineage uses one asset, `dlq.dead_letters`.
 
 ---
 
@@ -663,8 +710,8 @@ The application should support:
 
 | Mode | Description |
 |---|---|
-| FULL_REFRESH | Rebuild derived datasets from source data. |
-| INCREMENTAL | Process new or changed source records. |
+| FULL_REFRESH | Rebuild derived datasets from source data. For `fact_arr_observation`, delete the table and insert the current frame. |
+| INCREMENTAL | Process new or changed source records. The default fact load merges on `observation_id` and keeps absent ids. |
 | BACKFILL | Reprocess a defined historical date range. |
 
 Publication date and ingestion timestamp must be treated as separate concepts.
@@ -716,10 +763,14 @@ gold.fact_arr_observation   article_embeddings
       |                      |
       v                      v
 latest_arr                 top_similar_articles
-      |
-      v
-quarterly_arr
+      |                      |
+      v                      v
+quarterly_arr             ai_articles_enriched
 ```
+
+`dlq.dead_letters` is an output of the article, ARR, and embedding tasks. It is not a medallion dataset.
+
+Marquez shows this graph only when the pipeline runs in Docker Compose and `AIRFLOW__OPENLINEAGE__TRANSPORT` is the Marquez HTTP endpoint (`http://marquez:5000`, endpoint `api/v1/lineage`). A pytest run has no transport unless the test supplies one. The CI proof builds one run event from a task's declared inlet and outlet assets and asserts a local file transport received the dataset names and the run id.
 
 Custom Python and DuckDB operations may require explicit dataset declarations, custom extractors, or manual instrumentation.
 
@@ -948,6 +999,7 @@ The architecture must support future infrastructure changes.
 |---|---|
 | Pandas | Apache Spark |
 | DuckDB | Delta Lake |
+| DuckDB file | Unity Catalog, deferred with Delta Lake |
 | Local filesystem | Amazon S3 |
 | DuckDB vector storage | Qdrant or another vector database |
 | Local execution | Distributed execution environment |
@@ -961,6 +1013,8 @@ Migration principles:
 5. Run integration and regression tests.
 6. Validate schema and data compatibility.
 7. Compare output correctness between implementations.
+
+Unity Catalog stays deferred with Delta Lake. Adopting it means moving gold onto Delta or Iceberg and adding a catalog service. It does not schedule Airflow and it does not catalog `warehouse.duckdb`.
 
 Migration is not expected to be completely transparent. SQL dialects, transaction semantics, execution models, and schema evolution differ between technologies.
 

@@ -13,6 +13,7 @@ from analytical_data_platform.contracts.gold import (
 from analytical_data_platform.engines.pandas_gold_embeddings import PandasEmbeddingGold
 from analytical_data_platform.jobs.local_run import local_arguments, print_payload
 from analytical_data_platform.jobs.partitions import (
+    dead_letter_database,
     gold_export,
     gold_warehouse,
     silver_database,
@@ -55,6 +56,7 @@ def run_gold_embeddings(
             batch_id=pipeline_id,
             pipeline_id=pipeline_id,
             execution_date=execution_date,
+            dead_letter_path=dead_letter_database(data_root),
         )
     )
     return _payload(stats)
@@ -88,6 +90,9 @@ def _payload(stats: EmbeddingGoldStats) -> dict[str, object]:
         "generated_count": stats.generated_count,
         "reused_count": stats.reused_count,
         "invalid_count": stats.invalid_count,
+        "dead_letter_path": str(stats.dead_letter_path),
+        "dead_letter_checksum": stats.dead_letter_checksum,
+        "dead_letter_count": stats.dead_letter_count,
     }
 
 

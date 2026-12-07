@@ -1,5 +1,6 @@
 """Pandas engine that writes ARR observations, views, and their CSVs."""
 
+import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -12,8 +13,14 @@ from analytical_data_platform.contracts.gold import (
     ArrGoldRequest,
     ArrGoldStats,
 )
+from analytical_data_platform.engines.duckdb_dead_letters import (
+    PHASE_GOLD,
+    DeadLetter,
+    replace_dead_letter_slice,
+)
 from analytical_data_platform.engines.duckdb_gold import (
     checksum_frame,
+    merge_fact_arr,
     read_table,
     read_view,
     replace_arr_views,
@@ -24,11 +31,16 @@ from analytical_data_platform.engines.gold_schema import (
     DIM_ARTICLE,
     DIM_ARTICLE_COLUMNS,
     FACT_ARR,
+    FACT_ARR_COLUMNS,
     FACT_ARR_FIELDS,
     LATEST_ARR_SQL,
     QUARTERLY_ARR_SQL,
 )
-from analytical_data_platform.rules.arr import is_valid_arr, observation_id_for
+from analytical_data_platform.rules.arr import (
+    arr_rejection_reason,
+    is_valid_arr,
+    observation_id_for,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,18 +55,28 @@ class PandasArrGold(ArrGoldLoad):
         loaded_at = self._clock()
         articles = read_table(request.warehouse_path, DIM_ARTICLE, DIM_ARTICLE_COLUMNS)
         observations = _observations(articles, request.batch_id, loaded_at)
-        _stored, checksum = replace_table(
-            request.warehouse_path,
-            FACT_ARR,
-            observations,
-            FACT_ARR_FIELDS,
-            "observation_id",
-        )
+        if request.full_refresh:
+            _incoming, checksum = replace_table(
+                request.warehouse_path,
+                FACT_ARR,
+                observations,
+                FACT_ARR_FIELDS,
+                "observation_id",
+            )
+        else:
+            checksum = merge_fact_arr(request.warehouse_path, observations)
         replace_arr_views(request.warehouse_path)
+        stored = read_table(request.warehouse_path, FACT_ARR, tuple(FACT_ARR_COLUMNS))
         latest = read_view(request.warehouse_path, LATEST_ARR_SQL)
         quarterly = read_view(request.warehouse_path, QUARTERLY_ARR_SQL)
+        dead_count, dead_checksum = replace_dead_letter_slice(
+            request.dead_letter_path,
+            phase=PHASE_GOLD,
+            dataset=FACT_ARR,
+            records=_rejected_letters(articles, request, loaded_at),
+        )
         write_csv(
-            observations.sort_values("observation_id", kind="mergesort"),
+            stored.sort_values("observation_id", kind="mergesort"),
             request.fact_export_path,
         )
         write_csv(
@@ -70,7 +92,7 @@ class PandasArrGold(ArrGoldLoad):
         )
         companies = {
             company_id
-            for company_id in observations["company_id"].tolist()
+            for company_id in stored["company_id"].tolist()
             if company_id is not None and not _missing(company_id)
         }
         stats = ArrGoldStats(
@@ -84,10 +106,13 @@ class PandasArrGold(ArrGoldLoad):
             table_checksum=checksum,
             article_checksum=checksum_frame(articles, "article_id"),
             loaded_at=loaded_at,
-            observation_count=len(observations),
+            observation_count=len(stored),
             companies_with_observations=len(companies),
             latest_count=len(latest),
             quarterly_count=len(quarterly),
+            dead_letter_path=request.dead_letter_path,
+            dead_letter_checksum=dead_checksum,
+            dead_letter_count=dead_count,
         )
         logger.info(
             "gold ARR observations loaded",
@@ -100,6 +125,43 @@ class PandasArrGold(ArrGoldLoad):
             },
         )
         return stats
+
+
+def _rejected_letters(
+    articles: pd.DataFrame,
+    request: ArrGoldRequest,
+    recorded_at: datetime,
+) -> list[DeadLetter]:
+    if articles.empty:
+        return []
+    letters: list[DeadLetter] = []
+    for article_id, status, amount in zip(
+        articles["article_id"].tolist(),
+        articles["revenue_parse_status"].tolist(),
+        articles["arr_usd"].tolist(),
+        strict=True,
+    ):
+        if is_valid_arr(status, amount):
+            continue
+        reason = arr_rejection_reason(status)
+        payload = {
+            "article_id": str(article_id),
+            "revenue_parse_status": None if _missing(status) else str(status),
+        }
+        letters.append(
+            DeadLetter(
+                reason_code=reason,
+                entity_id=str(article_id),
+                batch_id=request.batch_id,
+                pipeline_id=request.pipeline_id,
+                execution_date=request.execution_date,
+                recorded_at=recorded_at,
+                payload=json.dumps(
+                    payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+                ),
+            )
+        )
+    return letters
 
 
 def _observations(

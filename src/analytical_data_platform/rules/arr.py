@@ -5,7 +5,10 @@ import math
 import numbers
 from decimal import Decimal
 
-from analytical_data_platform.rules.revenue import VALID
+from analytical_data_platform.rules.revenue import MISSING, VALID
+
+MISSING_ARR = "MISSING_ARR"
+INVALID_ARR = "INVALID_ARR"
 
 ARR_MINIMUM_EXCLUSIVE = 50_000_000
 
@@ -45,3 +48,10 @@ def coerce_arr(value: object) -> int | None:
 def is_valid_arr(status: object, arr_usd: object) -> bool:
     """True when the parse succeeded and the USD amount is present."""
     return status == VALID and coerce_arr(arr_usd) is not None
+
+
+def arr_rejection_reason(status: object) -> str:
+    """Dead-letter reason for an article that does not produce an observation."""
+    if status == MISSING:
+        return MISSING_ARR
+    return INVALID_ARR

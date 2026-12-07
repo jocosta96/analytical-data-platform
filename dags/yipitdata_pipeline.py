@@ -15,6 +15,7 @@ from analytical_data_platform.lineage.lineage_config import (
     BRONZE_ARTICLES,
     BRONZE_COMPANIES,
     BRONZE_CONVERSION_RATES,
+    DLQ_DEAD_LETTERS,
     GOLD_AI_ARTICLES,
     GOLD_ARTICLE_EMBEDDINGS,
     GOLD_DIM_ARTICLE,
@@ -23,6 +24,7 @@ from analytical_data_platform.lineage.lineage_config import (
     GOLD_FACT_ARR_OBSERVATION,
     GOLD_LATEST_ARR,
     GOLD_QUARTERLY_ARR,
+    GOLD_TOP_SIMILAR_ARTICLES,
     RAW_COMPANY_METADATA_JSON,
     RAW_CONVERSION_RATES_JSON,
     RAW_TECH_NEWS_CSV,
@@ -157,7 +159,7 @@ def yipitdata_pipeline() -> None:
 
         @task(
             inlets=[SILVER_ARTICLES, GOLD_DIM_COMPANY],
-            outlets=[GOLD_DIM_ARTICLE],
+            outlets=[GOLD_DIM_ARTICLE, DLQ_DEAD_LETTERS],
         )
         def load_dim_article(ds: str, run_id: str) -> dict[str, object]:
             from analytical_data_platform.jobs.gold_articles import run_gold_articles
@@ -171,7 +173,12 @@ def yipitdata_pipeline() -> None:
 
         @task(
             inlets=[GOLD_DIM_ARTICLE, GOLD_DIM_DATE],
-            outlets=[GOLD_FACT_ARR_OBSERVATION, GOLD_LATEST_ARR, GOLD_QUARTERLY_ARR],
+            outlets=[
+                GOLD_FACT_ARR_OBSERVATION,
+                GOLD_LATEST_ARR,
+                GOLD_QUARTERLY_ARR,
+                DLQ_DEAD_LETTERS,
+            ],
         )
         def load_arr_observations(ds: str, run_id: str) -> dict[str, object]:
             from analytical_data_platform.jobs.gold_arr_observations import (
@@ -187,7 +194,7 @@ def yipitdata_pipeline() -> None:
 
         @task(
             inlets=[SILVER_ARTICLES, GOLD_FACT_ARR_OBSERVATION],
-            outlets=[GOLD_ARTICLE_EMBEDDINGS],
+            outlets=[GOLD_ARTICLE_EMBEDDINGS, DLQ_DEAD_LETTERS],
         )
         def generate_article_embeddings(ds: str, run_id: str) -> dict[str, object]:
             from analytical_data_platform.jobs.gold_embeddings import (
@@ -196,6 +203,22 @@ def yipitdata_pipeline() -> None:
             from analytical_data_platform.jobs.partitions import logical_date_from_ds
 
             return run_gold_embeddings(
+                logical_date=logical_date_from_ds(ds),
+                pipeline_id=run_id,
+                data_root=bronze_data_root(),
+            )
+
+        @task(
+            inlets=[GOLD_ARTICLE_EMBEDDINGS],
+            outlets=[GOLD_TOP_SIMILAR_ARTICLES],
+        )
+        def load_top_similar_articles(ds: str, run_id: str) -> dict[str, object]:
+            from analytical_data_platform.jobs.gold_similar_articles import (
+                run_gold_similar_articles,
+            )
+            from analytical_data_platform.jobs.partitions import logical_date_from_ds
+
+            return run_gold_similar_articles(
                 logical_date=logical_date_from_ds(ds),
                 pipeline_id=run_id,
                 data_root=bronze_data_root(),
@@ -222,12 +245,14 @@ def yipitdata_pipeline() -> None:
         dim_article = load_dim_article()  # pylint: disable=no-value-for-parameter
         arr = load_arr_observations()  # pylint: disable=no-value-for-parameter
         embeddings = generate_article_embeddings()  # pylint: disable=no-value-for-parameter
+        top_similar = load_top_similar_articles()  # pylint: disable=no-value-for-parameter
         ai_export = export_ai_articles()  # pylint: disable=no-value-for-parameter
 
     companies >> silver_companies
     [articles, rates, silver_companies] >> silver_articles
     silver_articles >> dim_company
-    dim_company >> dim_date >> dim_article >> arr >> embeddings >> ai_export
+    dim_company >> dim_date >> dim_article >> arr >> embeddings >> top_similar
+    top_similar >> ai_export
 
 
 yipitdata_pipeline()

@@ -7,6 +7,7 @@ from analytical_data_platform.engines.pandas_gold_articles import PandasArticleG
 from analytical_data_platform.engines.pandas_gold_companies import PandasCompanyGold
 from analytical_data_platform.engines.pandas_gold_dates import PandasDateGold
 from analytical_data_platform.engines.pandas_gold_embeddings import PandasEmbeddingGold
+from analytical_data_platform.engines.pandas_gold_similar import PandasSimilarGold
 from analytical_data_platform.engines.pandas_silver import (
     PandasArticleSilver,
     PandasCompanySilver,
@@ -22,4 +23,5 @@ __all__ = [
     "PandasCompanySilver",
     "PandasDateGold",
     "PandasEmbeddingGold",
+    "PandasSimilarGold",
 ]

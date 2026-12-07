@@ -5,6 +5,7 @@ from analytical_data_platform.lineage.lineage_config import (
     BRONZE_ARTICLES,
     BRONZE_COMPANIES,
     BRONZE_CONVERSION_RATES,
+    DLQ_DEAD_LETTERS,
     GOLD_AI_ARTICLES,
     GOLD_ARTICLE_EMBEDDINGS,
     GOLD_DIM_ARTICLE,
@@ -13,6 +14,7 @@ from analytical_data_platform.lineage.lineage_config import (
     GOLD_FACT_ARR_OBSERVATION,
     GOLD_LATEST_ARR,
     GOLD_QUARTERLY_ARR,
+    GOLD_TOP_SIMILAR_ARTICLES,
     RAW_COMPANY_METADATA_JSON,
     RAW_CONVERSION_RATES_JSON,
     RAW_TECH_NEWS_CSV,
@@ -44,6 +46,7 @@ def test_pipeline_dag_groups_tasks_and_serializes_duckdb_writers() -> None:
     dim_article = dag.get_task("gold.load_dim_article")
     arr = dag.get_task("gold.load_arr_observations")
     embeddings = dag.get_task("gold.generate_article_embeddings")
+    top_similar = dag.get_task("gold.load_top_similar_articles")
     ai_export = dag.get_task("gold.export_ai_articles")
 
     assert articles not in companies.downstream_list
@@ -58,7 +61,8 @@ def test_pipeline_dag_groups_tasks_and_serializes_duckdb_writers() -> None:
     assert dim_article in dim_date.downstream_list
     assert arr in dim_article.downstream_list
     assert embeddings in arr.downstream_list
-    assert ai_export in embeddings.downstream_list
+    assert top_similar in embeddings.downstream_list
+    assert ai_export in top_similar.downstream_list
 
     assert RAW_CONVERSION_RATES_JSON in rates.inlets
     assert BRONZE_CONVERSION_RATES in rates.outlets
@@ -80,13 +84,18 @@ def test_pipeline_dag_groups_tasks_and_serializes_duckdb_writers() -> None:
     assert SILVER_ARTICLES in dim_article.inlets
     assert GOLD_DIM_COMPANY in dim_article.inlets
     assert GOLD_DIM_ARTICLE in dim_article.outlets
+    assert DLQ_DEAD_LETTERS in dim_article.outlets
     assert GOLD_DIM_ARTICLE in arr.inlets
     assert GOLD_FACT_ARR_OBSERVATION in arr.outlets
     assert GOLD_LATEST_ARR in arr.outlets
     assert GOLD_QUARTERLY_ARR in arr.outlets
+    assert DLQ_DEAD_LETTERS in arr.outlets
     assert SILVER_ARTICLES in embeddings.inlets
     assert GOLD_FACT_ARR_OBSERVATION in embeddings.inlets
     assert GOLD_ARTICLE_EMBEDDINGS in embeddings.outlets
+    assert DLQ_DEAD_LETTERS in embeddings.outlets
+    assert GOLD_ARTICLE_EMBEDDINGS in top_similar.inlets
+    assert GOLD_TOP_SIMILAR_ARTICLES in top_similar.outlets
     assert GOLD_DIM_ARTICLE in ai_export.inlets
     assert GOLD_DIM_COMPANY in ai_export.inlets
     assert GOLD_ARTICLE_EMBEDDINGS in ai_export.inlets

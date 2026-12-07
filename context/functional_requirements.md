@@ -195,6 +195,8 @@ Requirements:
 - Generate reports for unresolved company names.
 - Do not silently associate an ambiguous company with an arbitrary metadata record.
 
+Unresolved names are written to `data/dlq/dead_letters.duckdb`, table `dead_letters`, with `phase = gold`, `dataset = dim_article`, and `reason_code` `AMBIGUOUS` or `UNMATCHED`. The JSON payload holds `article_id`, `original_company_name`, `method`, and `score`. The article still lands in `dim_article`. The readable report is `data/dlq/exports/unresolved_company_names.csv`, flattened from that payload. Each article load replaces only that phase and dataset slice.
+
 ### FR-006 — Company Enrichment
 
 The star schema applies this enrichment when it joins bronze articles to bronze companies. Silver articles do not receive company attributes.
@@ -282,6 +284,9 @@ Business rules:
 3. The observation date must be based on the article publication date.
 4. ARR values must represent reported observations, not cumulative revenue.
 5. Multiple observations for the same company must be preserved.
+6. The default gold load merges `fact_arr_observation` on `observation_id`. The same id and the same ARR fields leave the row, including `created_at`. Changed ARR fields update the measurement columns and leave `created_at`. A new id is inserted. An id absent from the current silver snapshot is kept.
+7. An explicit full refresh deletes the fact table and inserts the current frame. Dimensions stay a delete-and-insert snapshot.
+8. An article that fails the valid-ARR rule is absent from the fact and is written to `dead_letters` with `phase = gold`, `dataset = fact_arr_observation`, and `reason_code` `MISSING_ARR` or `INVALID_ARR`. The payload holds the article id and the revenue parse status. A kept historical observation is not a dead-letter row.
 
 ### FR-010 — Latest ARR Reporting
 
@@ -335,20 +340,25 @@ Requirements:
 - Generate embeddings for all valid articles, not only AI-related articles.
 - Avoid regenerating embeddings when the input content and model version have not changed.
 
+`model_version` is the pinned model revision stored next to `MODEL_NAME` in `rules/embeddings.py`. For `sentence-transformers/all-MiniLM-L6-v2` that revision is `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`. The sentence-transformers package version is not the model version. A reused row keeps the stored `generated_at`. A vector that fails validation is omitted from `article_embeddings` and written to `dead_letters` with `phase = gold`, `dataset = article_embeddings`, and `reason_code` `INVALID_EMBEDDING`. A run with no invalid vectors deletes that slice and inserts nothing.
+
 ### FR-014 — Semantic Article Search
 
 The system must provide:
 
-`find_similar_articles(query_text, top_k=5)`
+`find_similar_articles(query_text, top_k=5, filters=...)`
+
+The function is a read. It may return the small ranked list. It is not a pipeline job.
 
 The function must:
 
 1. Generate an embedding for the query.
-2. Compare it against stored article embeddings.
-3. Calculate cosine similarity.
-4. Return the most relevant articles.
-5. Return similarity scores.
-6. Support configurable result limits.
+2. Compare it against stored article embeddings joined to `dim_article` and `dim_company`.
+3. Apply structured filters from FR-016 before ranking.
+4. Calculate cosine similarity with DuckDB `array_cosine_similarity`.
+5. Return the most relevant articles.
+6. Return similarity scores.
+7. Support configurable result limits. `top_k` defaults to 5.
 
 ### FR-015 — Similar Article Recommendations
 
@@ -360,6 +370,8 @@ Requirements:
 - Return up to three recommendations.
 - Rank recommendations by cosine similarity.
 - Preserve the recommended article identifiers and similarity scores.
+
+A gold job writes `top_similar_articles` in `data/30_gold/warehouse.duckdb` and `data/30_gold/exports/top_similar_articles.csv`. Each row is a source article id, a rank from 1 to 3, the recommended article id, and the cosine score. The task runs after embeddings and before the AI export.
 
 ### FR-016 — Structured and Semantic Filtering
 
@@ -389,7 +401,7 @@ The system must generate CSV exports for the modeled datasets, including:
 - `quarterly_arr.csv`
 - `top_similar_articles.csv`
 
-Additional operational or data quality reports may be generated.
+Modeled CSVs are written under `data/30_gold/exports/`. The unresolved-name report is `data/dlq/exports/unresolved_company_names.csv`. Additional operational or data quality reports may be generated. The AI export date window and the $50 million cutoff are consumer filters, not dead-letter rows.
 
 ### FR-018 — Idempotent Processing
 
@@ -403,6 +415,8 @@ Requirements:
 - Detect unchanged source records.
 - Preserve historical ARR observations without duplication.
 - Regenerate derived data only when necessary.
+
+`dim_company`, `dim_date`, and `dim_article` are replaced from the current snapshot. `fact_arr_observation` merges on `observation_id` unless the run asks for a full refresh. Reused embeddings keep `generated_at` when the content hash and model revision are unchanged.
 
 ### FR-019 — Data Quality Reporting
 
@@ -435,6 +449,8 @@ Requirements:
 - Record execution status.
 - Integrate with OpenLineage.
 - Expose lineage metadata through Marquez.
+
+Marquez shows that lineage only when the pipeline runs in Docker Compose with `AIRFLOW__OPENLINEAGE__TRANSPORT` pointed at Marquez. A test can deliver one run event, built from a task's declared inlet and outlet assets, to a local transport and check the dataset names and run id. Declared assets include `gold.top_similar_articles` and `dlq.dead_letters`.
 
 ---
 
@@ -488,5 +504,6 @@ The initial implementation does not require:
 - A machine-learning training pipeline.
 - Automatic correction of ambiguous company matches without review.
 - A user-facing web application.
+- Delta Lake and Unity Catalog. Both stay deferred. They do not supply the unresolved-name report, similarity search, or delivery of OpenLineage events to Marquez. The warehouse remains DuckDB. A later engine swap is a new implementation of the existing jobs, with contract tests.
 
 These capabilities may be introduced in future iterations.

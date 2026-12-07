@@ -7,6 +7,7 @@ DIM_DATE = "dim_date"
 DIM_ARTICLE = "dim_article"
 FACT_ARR = "fact_arr_observation"
 ARTICLE_EMBEDDINGS = "article_embeddings"
+TOP_SIMILAR = "top_similar_articles"
 LATEST_ARR_VIEW = "latest_company_arr"
 QUARTERLY_ARR_VIEW = "quarterly_company_arr"
 
@@ -69,6 +70,21 @@ DIM_COMPANY_COLUMNS = tuple(name for name, _dtype in DIM_COMPANY_FIELDS)
 DIM_DATE_COLUMNS = tuple(name for name, _dtype in DIM_DATE_FIELDS)
 DIM_ARTICLE_COLUMNS = tuple(name for name, _dtype in DIM_ARTICLE_FIELDS)
 FACT_ARR_COLUMNS = tuple(name for name, _dtype in FACT_ARR_FIELDS)
+TOP_SIMILAR_FIELDS = (
+    ("source_article_id", pa.string()),
+    ("rank", pa.int32()),
+    ("recommended_article_id", pa.string()),
+    ("similarity_score", pa.float64()),
+)
+TOP_SIMILAR_COLUMNS = tuple(name for name, _dtype in TOP_SIMILAR_FIELDS)
+
+UNRESOLVED_COLUMNS = (
+    "article_id",
+    "original_company_name",
+    "method",
+    "score",
+    "reason_code",
+)
 
 SILVER_COMPANY_COLUMNS = (
     "company_id",

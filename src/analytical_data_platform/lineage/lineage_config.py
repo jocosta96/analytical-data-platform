@@ -82,6 +82,16 @@ GOLD_ARTICLE_EMBEDDINGS = Asset(
     uri=f"{_LOGICAL_DATA_ROOT}/30_gold/article_embeddings",
 )
 
+GOLD_TOP_SIMILAR_ARTICLES = Asset(
+    name="gold.top_similar_articles",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/top_similar_articles",
+)
+
+DLQ_DEAD_LETTERS = Asset(
+    name="dlq.dead_letters",
+    uri=f"{_LOGICAL_DATA_ROOT}/dlq/dead_letters",
+)
+
 GOLD_AI_ARTICLES = Asset(
     name="gold.ai_articles_enriched",
     uri=f"{_LOGICAL_DATA_ROOT}/30_gold/ai_articles_enriched",

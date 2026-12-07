@@ -47,6 +47,8 @@ class ArticleGoldRequest:
     batch_id: str
     pipeline_id: str
     execution_date: date
+    dead_letter_path: Path
+    unresolved_export_path: Path
     accept_threshold: int = 95
     review_threshold: int = 85
 
@@ -69,6 +71,10 @@ class ArticleGoldStats:
     unmatched_count: int
     valid_arr_count: int
     invalid_or_missing_arr_count: int
+    dead_letter_path: Path
+    dead_letter_checksum: str
+    dead_letter_count: int
+    unresolved_export_path: Path
 
 
 @dataclass(frozen=True)
@@ -82,6 +88,8 @@ class ArrGoldRequest:
     batch_id: str
     pipeline_id: str
     execution_date: date
+    dead_letter_path: Path
+    full_refresh: bool = False
 
 
 @dataclass(frozen=True)
@@ -102,6 +110,9 @@ class ArrGoldStats:
     companies_with_observations: int
     latest_count: int
     quarterly_count: int
+    dead_letter_path: Path
+    dead_letter_checksum: str
+    dead_letter_count: int
 
 
 @dataclass(frozen=True)
@@ -114,6 +125,7 @@ class EmbeddingGoldRequest:
     batch_id: str
     pipeline_id: str
     execution_date: date
+    dead_letter_path: Path
 
 
 @dataclass(frozen=True)
@@ -133,6 +145,36 @@ class EmbeddingGoldStats:
     generated_count: int
     reused_count: int
     invalid_count: int
+    dead_letter_path: Path
+    dead_letter_checksum: str
+    dead_letter_count: int
+
+
+@dataclass(frozen=True)
+class SimilarGoldRequest:
+    """Stored embeddings and the top-similar-articles table."""
+
+    warehouse_path: Path
+    export_path: Path
+    batch_id: str
+    pipeline_id: str
+    execution_date: date
+    top_k: int = 3
+
+
+@dataclass(frozen=True)
+class SimilarGoldStats:
+    """Outcome of the similar-articles load."""
+
+    batch_id: str
+    pipeline_id: str
+    execution_date: date
+    warehouse_path: Path
+    export_path: Path
+    table_checksum: str
+    loaded_at: datetime
+    recommendation_count: int
+    source_count: int
 
 
 @dataclass(frozen=True)
@@ -226,6 +268,14 @@ class EmbeddingGoldLoad(ABC):
     @abstractmethod
     def load(self, request: EmbeddingGoldRequest) -> EmbeddingGoldStats:
         """Write embeddings and their CSV."""
+
+
+class SimilarGoldLoad(ABC):
+    """Read stored embeddings and write top-similar recommendations."""
+
+    @abstractmethod
+    def load(self, request: SimilarGoldRequest) -> SimilarGoldStats:
+        """Write ``top_similar_articles`` and its CSV."""
 
 
 class AiArticleExport(ABC):

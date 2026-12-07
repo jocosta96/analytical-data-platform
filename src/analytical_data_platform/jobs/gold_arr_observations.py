@@ -12,7 +12,11 @@ from analytical_data_platform.contracts.gold import (
 )
 from analytical_data_platform.engines.pandas_gold_arr import PandasArrGold
 from analytical_data_platform.jobs.local_run import local_arguments, print_payload
-from analytical_data_platform.jobs.partitions import gold_export, gold_warehouse
+from analytical_data_platform.jobs.partitions import (
+    dead_letter_database,
+    gold_export,
+    gold_warehouse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +44,9 @@ def run_gold_arr_observations(
     data_root: Path,
     *,
     load: ArrGoldLoad | None = None,
+    full_refresh: bool = False,
 ) -> dict[str, object]:
-    """Load ``fact_arr_observation`` and the latest and quarterly CSVs."""
+    """Merge ``fact_arr_observation`` unless ``full_refresh`` replaces it."""
     execution_date = logical_date.date()
     stats = ArrGoldJob(load or PandasArrGold()).execute(
         ArrGoldRequest(
@@ -52,24 +57,31 @@ def run_gold_arr_observations(
             batch_id=pipeline_id,
             pipeline_id=pipeline_id,
             execution_date=execution_date,
+            dead_letter_path=dead_letter_database(data_root),
+            full_refresh=full_refresh,
         )
     )
-    return _payload(stats)
+    return _payload(stats, full_refresh=full_refresh)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Load ARR observations from the command line."""
-    args = local_arguments("Load ARR observations for a logical date.", argv)
+    args = local_arguments(
+        "Load ARR observations for a logical date.",
+        argv,
+        full_refresh=True,
+    )
     payload = run_gold_arr_observations(
         logical_date=args.date,
         pipeline_id=args.pipeline_id,
         data_root=args.data_root,
+        full_refresh=bool(args.full_refresh),
     )
     print_payload(payload)
     return 0
 
 
-def _payload(stats: ArrGoldStats) -> dict[str, object]:
+def _payload(stats: ArrGoldStats, *, full_refresh: bool) -> dict[str, object]:
     return {
         "dataset": "fact_arr_observation",
         "pipeline_id": stats.pipeline_id,
@@ -86,6 +98,10 @@ def _payload(stats: ArrGoldStats) -> dict[str, object]:
         "companies_with_observations": stats.companies_with_observations,
         "latest_count": stats.latest_count,
         "quarterly_count": stats.quarterly_count,
+        "dead_letter_path": str(stats.dead_letter_path),
+        "dead_letter_checksum": stats.dead_letter_checksum,
+        "dead_letter_count": stats.dead_letter_count,
+        "full_refresh": full_refresh,
     }
 
 

@@ -195,7 +195,8 @@ The result carries paths, SHA-256 checksums, and quality counts for that dataset
 | Capability | Current implementation | Later replacement, when approved |
 |---|---|---|
 | Ingest and processing | Pandas | Another engine implementing the same job |
-| Analytical storage | DuckDB | Delta Lake |
+| Analytical storage | DuckDB | Delta Lake, deferred |
+| Table catalog | DuckDB file and OpenLineage dataset names | Unity Catalog, deferred with Delta Lake |
 | File storage | Local filesystem | Object storage |
 | Vector storage | DuckDB | A dedicated vector store |
 | Lineage | OpenLineage | Another lineage implementation |
@@ -385,6 +386,10 @@ Invalid or missing ARR values do not generate fact records.
 
 Articles remain available in `dim_article`.
 
+The default load merges on `observation_id`. The same id and the same ARR fields leave the row, including `created_at`. Changed measurement columns are updated and `created_at` stays. A new id is inserted. An id absent from the current article dimension is kept. An explicit full refresh deletes the fact table and inserts the current frame. `dim_company`, `dim_date`, and `dim_article` stay delete-then-insert snapshots.
+
+Articles that fail the valid-ARR rule are written to `dead_letters` with `phase = gold`, `dataset = fact_arr_observation`, and `reason_code` `MISSING_ARR` or `INVALID_ARR`. A kept historical observation is not a dead-letter row.
+
 ## 4.4 article_embeddings
 
 **Grain:** One embedding per article and model version.
@@ -401,6 +406,8 @@ Articles remain available in `dim_article`.
 Recommended model:
 
 `sentence-transformers/all-MiniLM-L6-v2`
+
+`model_version` is the pinned revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, stored next to `MODEL_NAME` in `rules/embeddings.py`. It is not the sentence-transformers package version. A reused row keeps the stored `generated_at`. An invalid vector is omitted and written to `dead_letters` with `reason_code` `INVALID_EMBEDDING`.
 
 The embedding input is:
 
@@ -427,6 +434,37 @@ Operational metadata:
 - `records_inserted`
 - `records_updated`
 - `records_rejected`
+
+## 4.6 top_similar_articles
+
+**Grain:** One recommendation for one source article. The source article is excluded. Rank is 1 to 3.
+
+| Column | Description |
+|---|---|
+| source_article_id | Source article |
+| rank | Rank from 1 to 3 |
+| recommended_article_id | Recommended article |
+| similarity_score | Cosine similarity |
+
+The table lives in `data/30_gold/warehouse.duckdb`. The CSV is `data/30_gold/exports/top_similar_articles.csv`. The gold task runs after embeddings and before the AI export.
+
+## 4.7 dead_letters
+
+`data/dlq/dead_letters.duckdb`, table `dead_letters`, is outside the numbered medallion folders.
+
+| Column | Description |
+|---|---|
+| phase | `bronze`, `silver`, or `gold` |
+| dataset | Dataset the job was writing |
+| reason_code | Stable code |
+| entity_id | Business key, or null |
+| batch_id | Batch identifier |
+| pipeline_id | Pipeline run |
+| execution_date | Logical date |
+| recorded_at | Time the row was written |
+| payload | JSON string with the original fields |
+
+Each job deletes and inserts only its own `phase` and `dataset` in one transaction. This slice writes gold rows only: `dim_article` reasons `AMBIGUOUS` and `UNMATCHED`, `article_embeddings` reason `INVALID_EMBEDDING`, and `fact_arr_observation` reasons `MISSING_ARR` and `INVALID_ARR`. The article still lands in `dim_article`. Bronze reject Parquet stays under `data/10_bronze`. Silver does not write this table and still raises when a business key is missing. The FR-005 CSV is `data/dlq/exports/unresolved_company_names.csv`. OpenLineage asset: `dlq.dead_letters`.
 
 ---
 
@@ -526,10 +564,13 @@ Python interface:
 ```python
 def find_similar_articles(
     query_text: str,
-    top_k: int = 5
+    top_k: int = 5,
+    filters: SimilarityFilters | None = None,
 ):
     ...
 ```
+
+The function is a read. It embeds the query, joins `article_embeddings` to `dim_article` and `dim_company`, applies publication date, category, industry, company name, ARR threshold, and company size before ranking, then orders with DuckDB `array_cosine_similarity`. It returns the small ranked list. It is not a pipeline job.
 
 ## 6.4 Top Three Similar Articles
 
@@ -541,7 +582,7 @@ similarity_matrix = embeddings @ embeddings.T
 
 Exclude each article's own index and select the three highest-scoring remaining articles.
 
-Persist the resulting IDs as `top_similar_articles`.
+The gold job persists source id, rank, recommended id, and cosine score as `top_similar_articles`, using DuckDB `array_cosine_similarity` on the stored vectors.
 
 ## 6.5 Hybrid Search
 
@@ -655,6 +696,8 @@ environment:
 ```
 
 The actual Marquez service endpoint and networking must match the Docker Compose configuration.
+
+Marquez shows lineage only when the pipeline runs in Compose with `AIRFLOW__OPENLINEAGE__TRANSPORT` set to that HTTP endpoint. A local pytest run does not send events unless a test builds one run event from a task's declared inlet and outlet assets and hands it to a local transport. Delta Lake and Unity Catalog stay deferred and are not a second catalog beside Marquez.
 
 ### Dataset Lineage
 
@@ -1002,7 +1045,7 @@ The embedding model should be cached to avoid unnecessary downloads.
 | Current Component | Future Evolution |
 |---|---|
 | Pandas | PySpark |
-| DuckDB | Cloud analytical warehouse |
+| DuckDB | Delta Lake, then a cloud warehouse. Unity Catalog stays deferred with Delta |
 | Local Parquet | S3 / ADLS |
 | Local Airflow | Managed Airflow |
 | DuckDB vectors | FAISS / Qdrant / Milvus |

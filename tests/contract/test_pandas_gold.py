@@ -64,11 +64,14 @@ def test_gold_models_arr_and_exports_without_returning_rows(tmp_path: Path) -> N
     embeddings = PandasEmbeddingGold(clock=lambda: FIXED_TIME, embedder=FixedEmbedder())
     ai_export = PandasAiArticleExport(clock=lambda: FIXED_TIME)
 
+    dlq = tmp_path / "dlq"
     company_stats = companies.load(_company_request(silver, warehouse, exports))
     date_stats = dates.load(_date_request(silver, warehouse, exports))
-    article_stats = articles.load(_article_request(silver, warehouse, exports))
-    arr_stats = arr.load(_arr_request(warehouse, exports))
-    embedding_stats = embeddings.load(_embedding_request(silver, warehouse, exports))
+    article_stats = articles.load(_article_request(silver, warehouse, exports, dlq))
+    arr_stats = arr.load(_arr_request(warehouse, exports, dlq))
+    embedding_stats = embeddings.load(
+        _embedding_request(silver, warehouse, exports, dlq)
+    )
     export_stats = ai_export.export(_export_request(warehouse, exports))
 
     for stats in (
@@ -93,6 +96,10 @@ def test_gold_models_arr_and_exports_without_returning_rows(tmp_path: Path) -> N
     assert embedding_stats.generated_count == 10
     assert embedding_stats.reused_count == 0
     assert embedding_stats.invalid_count == 0
+    assert article_stats.dead_letter_count == 2
+    assert arr_stats.dead_letter_count == 1
+    assert embedding_stats.dead_letter_count == 0
+    assert not hasattr(article_stats, "records")
     assert export_stats.row_count == 3
     assert export_stats.excluded_by_arr_count == 1
 
@@ -101,9 +108,9 @@ def test_gold_models_arr_and_exports_without_returning_rows(tmp_path: Path) -> N
 
     companies.load(_company_request(silver, warehouse, exports))
     dates.load(_date_request(silver, warehouse, exports))
-    articles.load(_article_request(silver, warehouse, exports))
-    arr.load(_arr_request(warehouse, exports))
-    reused = embeddings.load(_embedding_request(silver, warehouse, exports))
+    articles.load(_article_request(silver, warehouse, exports, dlq))
+    arr.load(_arr_request(warehouse, exports, dlq))
+    reused = embeddings.load(_embedding_request(silver, warehouse, exports, dlq))
     assert _count(warehouse, "dim_company") == 4
     assert _count(warehouse, "dim_date") == 9
     assert _count(warehouse, "dim_article") == 10
@@ -111,6 +118,31 @@ def test_gold_models_arr_and_exports_without_returning_rows(tmp_path: Path) -> N
     assert _count(warehouse, "article_embeddings") == 10
     assert reused.generated_count == 0
     assert reused.reused_count == 10
+    later = datetime(2026, 12, 7, 8, 0, tzinfo=UTC)
+    kept = PandasEmbeddingGold(clock=lambda: later, embedder=FixedEmbedder()).load(
+        _embedding_request(silver, warehouse, exports, dlq)
+    )
+    assert kept.generated_count == 0
+    assert kept.reused_count == 10
+    generated = _frame(
+        warehouse,
+        "SELECT MIN(generated_at) AS earliest, MAX(generated_at) AS latest "
+        "FROM article_embeddings",
+    )
+    assert _utc(generated.iloc[0]["earliest"]) == FIXED_TIME
+    assert _utc(generated.iloc[0]["latest"]) == FIXED_TIME
+    unresolved = pd.read_csv(dlq / "exports" / "unresolved_company_names.csv")
+    assert set(unresolved["article_id"]) == {"A6", "A10"}
+    assert set(unresolved["reason_code"]) == {"AMBIGUOUS", "UNMATCHED"}
+    letters = _frame(
+        dlq / "dead_letters.duckdb",
+        "SELECT phase, dataset, reason_code, entity_id, payload FROM dead_letters",
+    )
+    assert set(letters["phase"]) == {"gold"}
+    missing = letters.loc[letters["reason_code"] == "MISSING_ARR"].iloc[0]
+    assert missing["dataset"] == "fact_arr_observation"
+    assert missing["entity_id"] == "A7"
+    assert '"revenue_parse_status":"MISSING"' in missing["payload"]
 
 
 def test_invalid_embeddings_are_counted_and_omitted(tmp_path: Path) -> None:
@@ -147,12 +179,27 @@ def test_invalid_embeddings_are_counted_and_omitted(tmp_path: Path) -> None:
     PandasCompanyGold(clock=lambda: FIXED_TIME).load(
         _company_request(silver, warehouse, exports)
     )
+    dlq = tmp_path / "dlq"
     stats = PandasEmbeddingGold(
         clock=lambda: FIXED_TIME, embedder=InvalidEmbedder()
-    ).load(_embedding_request(silver, warehouse, exports))
+    ).load(_embedding_request(silver, warehouse, exports, dlq))
     assert stats.invalid_count == 1
     assert stats.generated_count == 0
+    assert stats.dead_letter_count == 1
     assert _count(warehouse, "article_embeddings") == 0
+    letters = _frame(
+        dlq / "dead_letters.duckdb",
+        "SELECT reason_code, entity_id, payload FROM dead_letters",
+    )
+    assert letters.iloc[0]["reason_code"] == "INVALID_EMBEDDING"
+    assert letters.iloc[0]["entity_id"] == "A1"
+    assert '"article_id":"A1"' in letters.iloc[0]["payload"]
+    cleared = PandasEmbeddingGold(
+        clock=lambda: FIXED_TIME, embedder=FixedEmbedder()
+    ).load(_embedding_request(silver, warehouse, exports, dlq))
+    assert cleared.invalid_count == 0
+    assert cleared.dead_letter_count == 0
+    assert _count(warehouse, "article_embeddings") == 1
 
 
 def _assert_tables(warehouse: Path) -> None:
@@ -240,7 +287,7 @@ def _date_request(silver: Path, warehouse: Path, exports: Path) -> DateGoldReque
 
 
 def _article_request(
-    silver: Path, warehouse: Path, exports: Path
+    silver: Path, warehouse: Path, exports: Path, dlq: Path
 ) -> ArticleGoldRequest:
     return ArticleGoldRequest(
         silver_database_path=silver,
@@ -249,10 +296,12 @@ def _article_request(
         batch_id="gold-batch",
         pipeline_id="gold-pipeline",
         execution_date=EXECUTION_DATE,
+        dead_letter_path=dlq / "dead_letters.duckdb",
+        unresolved_export_path=dlq / "exports" / "unresolved_company_names.csv",
     )
 
 
-def _arr_request(warehouse: Path, exports: Path) -> ArrGoldRequest:
+def _arr_request(warehouse: Path, exports: Path, dlq: Path) -> ArrGoldRequest:
     return ArrGoldRequest(
         warehouse_path=warehouse,
         fact_export_path=exports / "fact_arr_observation.csv",
@@ -261,11 +310,12 @@ def _arr_request(warehouse: Path, exports: Path) -> ArrGoldRequest:
         batch_id="gold-batch",
         pipeline_id="gold-pipeline",
         execution_date=EXECUTION_DATE,
+        dead_letter_path=dlq / "dead_letters.duckdb",
     )
 
 
 def _embedding_request(
-    silver: Path, warehouse: Path, exports: Path
+    silver: Path, warehouse: Path, exports: Path, dlq: Path
 ) -> EmbeddingGoldRequest:
     return EmbeddingGoldRequest(
         silver_database_path=silver,
@@ -274,7 +324,17 @@ def _embedding_request(
         batch_id="gold-batch",
         pipeline_id="gold-pipeline",
         execution_date=EXECUTION_DATE,
+        dead_letter_path=dlq / "dead_letters.duckdb",
     )
+
+
+def _utc(value: object) -> datetime:
+    stamp = pd.Timestamp(value)
+    if stamp.tzinfo is None:
+        stamp = stamp.tz_localize("UTC")
+    else:
+        stamp = stamp.tz_convert("UTC")
+    return stamp.to_pydatetime()
 
 
 def _export_request(warehouse: Path, exports: Path) -> AiArticleExportRequest:

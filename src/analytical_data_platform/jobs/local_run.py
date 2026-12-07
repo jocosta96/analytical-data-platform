@@ -15,6 +15,7 @@ def local_arguments(
     argv: Sequence[str] | None,
     *,
     show_frames: bool = False,
+    full_refresh: bool = False,
 ) -> argparse.Namespace:
     """Parse a local run. The date defaults to today UTC."""
     parser = argparse.ArgumentParser(description=description)
@@ -31,6 +32,15 @@ def local_arguments(
             "--show-frames",
             action="store_true",
             help="Log each transformation DataFrame. Leave this off for a regular load.",
+        )
+    if full_refresh:
+        parser.add_argument(
+            "--full-refresh",
+            action="store_true",
+            help=(
+                "Delete fact_arr_observation and insert the current frame. "
+                "The default run merges on observation_id."
+            ),
         )
     args = parser.parse_args(argv)
     if args.date is None:

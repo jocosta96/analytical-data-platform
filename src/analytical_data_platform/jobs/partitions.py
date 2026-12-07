@@ -84,3 +84,13 @@ def gold_warehouse(data_root: Path) -> Path:
 def gold_export(data_root: Path, file_name: str) -> Path:
     """One CSV export under the gold export folder."""
     return data_root / "30_gold" / "exports" / file_name
+
+
+def dead_letter_database(data_root: Path) -> Path:
+    """DuckDB file that holds the dead-letter table, outside the medallion."""
+    return data_root / "dlq" / "dead_letters.duckdb"
+
+
+def unresolved_names_export(data_root: Path) -> Path:
+    """FR-005 report flattened from gold unresolved-name payloads."""
+    return data_root / "dlq" / "exports" / "unresolved_company_names.csv"

@@ -75,6 +75,7 @@ uv run python -m analytical_data_platform.jobs.gold_dates --date 2026-12-05
 uv run python -m analytical_data_platform.jobs.gold_articles --date 2026-12-05
 uv run python -m analytical_data_platform.jobs.gold_arr_observations --date 2026-12-05
 uv run python -m analytical_data_platform.jobs.gold_embeddings --date 2026-12-05
+uv run python -m analytical_data_platform.jobs.gold_similar_articles --date 2026-12-05
 uv run python -m analytical_data_platform.jobs.gold_ai_articles --date 2026-12-05
 ```
 
@@ -86,7 +87,9 @@ Silver companies and silver articles both write `data/20_silver/silver.duckdb`. 
 
 `yipitdata_pipeline` is the pipeline DAG. Task groups are `bronze`, `silver`, and `gold`. Open the Airflow UI, unpause the DAG, and trigger it with the logical date of the source partition. That date selects the `dataset/YYYY/MM/DD` files.
 
-Bronze tasks can run together. Silver companies finish before silver articles. Gold then runs company dimension, date dimension, article dimension, ARR observations, embeddings, and the AI export, one task at a time.
+Bronze tasks can run together. Silver companies finish before silver articles. Gold then runs company dimension, date dimension, article dimension, ARR observations, embeddings, top-similar articles, and the AI export, one task at a time.
+
+Marquez shows lineage only when this Compose stack is running and `AIRFLOW__OPENLINEAGE__TRANSPORT` points at Marquez. A local pytest run does not send events to Marquez.
 
 ## Regenerate the CSV outputs
 
@@ -99,11 +102,12 @@ The required files are written under `data/30_gold/exports/`:
 - `latest_arr.csv`
 - `quarterly_arr.csv`
 - `article_embeddings.csv`
+- `top_similar_articles.csv`
 - `ai_articles_enriched.csv`
 
 `ai_articles_enriched.csv` is the downstream AI extract. It includes an article when the category or the company industry is `AI_ML`, the publication date is in 2022–2024, and ARR is valid and greater than 50 million USD. It does not replace the table CSVs.
 
-With Python, regenerate them by rerunning the gold commands in the same order as above. Silver must already exist for that data root. The embedding job reuses a stored vector when the title, summary, and model version are unchanged, and it still rewrites `article_embeddings.csv`.
+With Python, regenerate them by rerunning the gold commands in the same order as above. Silver must already exist for that data root. The embedding job reuses a stored vector when the title, summary, and pinned model revision are unchanged, and it keeps that row's `generated_at`. It still rewrites `article_embeddings.csv`. The ARR command merges `fact_arr_observation` on `observation_id`. Add `--full-refresh` to delete that table and insert the current frame.
 
 With Airflow, trigger `yipitdata_pipeline` again from the UI for the same logical date. That reruns every stage and replaces those CSVs. The DAG writes each CSV through a temporary file, then replaces the previous file.
 

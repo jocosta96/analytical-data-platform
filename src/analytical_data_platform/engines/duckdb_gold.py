@@ -20,8 +20,11 @@ from analytical_data_platform.engines.gold_schema import (
     DIM_COMPANY,
     DIM_DATE,
     FACT_ARR,
+    FACT_ARR_FIELDS,
     LATEST_ARR_SQL,
     QUARTERLY_ARR_SQL,
+    TOP_SIMILAR,
+    TOP_SIMILAR_FIELDS,
 )
 from analytical_data_platform.errors import GoldInputError
 
@@ -112,6 +115,139 @@ def replace_table(
     return stored, _checksum(arrow, key)
 
 
+_MERGE_FACT_SQL = """
+MERGE INTO fact_arr_observation AS target
+USING incoming AS source
+ON target.observation_id = source.observation_id
+WHEN MATCHED AND (
+    target.company_id IS DISTINCT FROM source.company_id
+    OR target.article_id IS DISTINCT FROM source.article_id
+    OR target.observation_date IS DISTINCT FROM source.observation_date
+    OR target.arr_usd IS DISTINCT FROM source.arr_usd
+    OR target.original_revenue IS DISTINCT FROM source.original_revenue
+    OR target.original_currency IS DISTINCT FROM source.original_currency
+    OR target.conversion_rate IS DISTINCT FROM source.conversion_rate
+    OR target.batch_id IS DISTINCT FROM source.batch_id
+) THEN UPDATE SET
+    company_id = source.company_id,
+    article_id = source.article_id,
+    observation_date = source.observation_date,
+    arr_usd = source.arr_usd,
+    original_revenue = source.original_revenue,
+    original_currency = source.original_currency,
+    conversion_rate = source.conversion_rate,
+    batch_id = source.batch_id
+WHEN NOT MATCHED THEN INSERT (
+    observation_id, company_id, article_id, observation_date, arr_usd,
+    original_revenue, original_currency, conversion_rate, batch_id, created_at
+) VALUES (
+    source.observation_id, source.company_id, source.article_id,
+    source.observation_date, source.arr_usd, source.original_revenue,
+    source.original_currency, source.conversion_rate, source.batch_id,
+    source.created_at
+)
+"""
+
+_TOP_SIMILAR_SQL = """
+SELECT
+    source_article_id,
+    CAST(rank AS INTEGER) AS rank,
+    recommended_article_id,
+    similarity_score
+FROM (
+    SELECT
+        source.article_id AS source_article_id,
+        candidate.article_id AS recommended_article_id,
+        array_cosine_similarity(source.embedding, candidate.embedding)
+            AS similarity_score,
+        ROW_NUMBER() OVER (
+            PARTITION BY source.article_id
+            ORDER BY array_cosine_similarity(source.embedding, candidate.embedding) DESC,
+                     candidate.article_id
+        ) AS rank
+    FROM article_embeddings AS source
+    INNER JOIN article_embeddings AS candidate
+        ON source.model_version = candidate.model_version
+       AND source.article_id <> candidate.article_id
+)
+WHERE rank <= ?
+ORDER BY source_article_id, rank
+"""
+
+
+def merge_fact_arr(database: Path, frame: pd.DataFrame) -> str:
+    """Merge observations on ``observation_id``. Absent ids stay in the table."""
+    stored = _deduplicate(frame, FACT_ARR_FIELDS, "observation_id", database)
+    arrow = _arrow_table(stored, FACT_ARR_FIELDS)
+    _prepare_database(database)
+    connection = duckdb.connect(str(database))
+    try:
+        connection.execute("BEGIN TRANSACTION")
+        _ensure_table(connection, FACT_ARR, FACT_ARR_FIELDS, "observation_id")
+        connection.register("incoming", arrow)
+        connection.execute(_MERGE_FACT_SQL)
+        connection.execute("COMMIT")
+    except Exception:
+        connection.execute("ROLLBACK")
+        raise
+    finally:
+        connection.close()
+    return _stored_checksum(database, FACT_ARR, "observation_id")
+
+
+def rank_top_similar(database: Path, top_k: int) -> pd.DataFrame:
+    """Return the top recommendations for each stored embedding, excluding self."""
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1.")
+    if not table_exists(database, ARTICLE_EMBEDDINGS):
+        raise GoldInputError(
+            str(database), "Table article_embeddings does not exist."
+        )
+    frame = _query(database, _TOP_SIMILAR_SQL, True, [top_k])
+    columns = [name for name, _dtype in TOP_SIMILAR_FIELDS]
+    if frame.empty:
+        return pd.DataFrame(columns=columns)
+    return frame.reindex(columns=columns)
+
+
+def replace_top_similar(database: Path, frame: pd.DataFrame) -> str:
+    """Replace ``top_similar_articles``. Return the table checksum."""
+    stored = _deduplicate_pair(
+        frame,
+        TOP_SIMILAR_FIELDS,
+        ("source_article_id", "recommended_article_id"),
+        database,
+    )
+    arrow = _arrow_table(stored, TOP_SIMILAR_FIELDS)
+    _prepare_database(database)
+    connection = duckdb.connect(str(database))
+    try:
+        connection.execute("BEGIN TRANSACTION")
+        _ensure_top_similar(connection)
+        connection.execute("DELETE FROM top_similar_articles")
+        if arrow.num_rows:
+            connection.register("incoming", arrow)
+            connection.execute(
+                "INSERT INTO top_similar_articles "
+                "SELECT source_article_id, rank, recommended_article_id, "
+                "similarity_score FROM incoming"
+            )
+        connection.execute("COMMIT")
+    except Exception:
+        connection.execute("ROLLBACK")
+        raise
+    finally:
+        connection.close()
+    ordered = (
+        arrow.sort_by(
+            [("source_article_id", "ascending"), ("rank", "ascending")]
+        )
+        if arrow.num_rows
+        else arrow
+    )
+    return _checksum_bytes(ordered)
+
+
 def replace_embeddings(database: Path, frame: pd.DataFrame) -> str:
     """Replace ``article_embeddings``. The embedding column is ``FLOAT[384]``."""
     _prepare_database(database)
@@ -183,12 +319,17 @@ def checksum_frame(frame: pd.DataFrame, key: str) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _query(database: Path, sql: str, read_only: bool) -> pd.DataFrame:
+def _query(
+    database: Path,
+    sql: str,
+    read_only: bool,
+    parameters: list[object] | None = None,
+) -> pd.DataFrame:
     if not database.is_file():
         raise GoldInputError(str(database), "Database file does not exist.")
     connection = duckdb.connect(str(database), read_only=read_only)
     try:
-        return connection.execute(sql).fetchdf()
+        return connection.execute(sql, parameters or []).fetchdf()
     except duckdb.CatalogException as exc:
         raise GoldInputError(str(database), str(exc)) from exc
     finally:
@@ -201,12 +342,24 @@ def _deduplicate(
     key: str,
     database: Path,
 ) -> pd.DataFrame:
+    return _deduplicate_pair(frame, fields, (key,), database)
+
+
+def _deduplicate_pair(
+    frame: pd.DataFrame,
+    fields: tuple[tuple[str, pa.DataType], ...],
+    keys: tuple[str, ...],
+    database: Path,
+) -> pd.DataFrame:
     columns = [name for name, _dtype in fields]
     aligned = frame.reindex(columns=columns)
-    missing_key = aligned[key].isna() | aligned[key].astype("string").str.strip().eq("")
-    if bool(missing_key.any()):
-        raise GoldInputError(str(database), f"Gold rows are missing {key}.")
-    return aligned.drop_duplicates(subset=[key], keep="last").reset_index(drop=True)
+    for key in keys:
+        missing_key = aligned[key].isna() | aligned[key].astype("string").str.strip().eq(
+            ""
+        )
+        if bool(missing_key.any()):
+            raise GoldInputError(str(database), f"Gold rows are missing {key}.")
+    return aligned.drop_duplicates(subset=list(keys), keep="last").reset_index(drop=True)
 
 
 def _arrow_table(
@@ -273,6 +426,21 @@ def _ensure_table(
         f"({columns}, PRIMARY KEY ({_quote_identifier(key)}))"
     )
     connection.execute(statement)  # nosec B608 # nosemgrep
+
+
+def _ensure_top_similar(connection: duckdb.DuckDBPyConnection) -> None:
+    existing = _column_names(connection, TOP_SIMILAR)
+    expected = [name for name, _dtype in TOP_SIMILAR_FIELDS]
+    if existing and existing != expected:
+        connection.execute("DROP TABLE top_similar_articles")
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS top_similar_articles ("
+        "source_article_id VARCHAR, "
+        "rank INTEGER, "
+        "recommended_article_id VARCHAR, "
+        "similarity_score DOUBLE, "
+        "PRIMARY KEY (source_article_id, recommended_article_id))"
+    )
 
 
 def _ensure_embedding_table(connection: duckdb.DuckDBPyConnection) -> None:
@@ -359,9 +527,29 @@ def _sql_type(dtype: pa.DataType) -> str:
 
 def _checksum(table: pa.Table, key: str) -> str:
     ordered = table.sort_by([(key, "ascending")]) if table.num_rows else table
+    return _checksum_bytes(ordered)
+
+
+def _checksum_bytes(table: pa.Table) -> str:
     sink = io.BytesIO()
-    pq.write_table(ordered, sink)
+    pq.write_table(table, sink)
     return hashlib.sha256(sink.getvalue()).hexdigest()
+
+
+def _stored_checksum(database: Path, table: str, key: str) -> str:
+    connection = duckdb.connect(str(database), read_only=True)
+    try:
+        arrow = connection.sql(_stored_select(table)).to_arrow_table()
+    finally:
+        connection.close()
+    return _checksum(arrow, key)
+
+
+def _stored_select(table: str) -> str:
+    statements = {
+        FACT_ARR: "SELECT * FROM fact_arr_observation",
+    }
+    return statements[table]
 
 
 def _embedding_checksum(frame: pd.DataFrame) -> str:

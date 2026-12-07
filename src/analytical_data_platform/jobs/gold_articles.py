@@ -13,9 +13,11 @@ from analytical_data_platform.contracts.gold import (
 from analytical_data_platform.engines.pandas_gold_articles import PandasArticleGold
 from analytical_data_platform.jobs.local_run import local_arguments, print_payload
 from analytical_data_platform.jobs.partitions import (
+    dead_letter_database,
     gold_export,
     gold_warehouse,
     silver_database,
+    unresolved_names_export,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,6 +59,8 @@ def run_gold_articles(
             batch_id=pipeline_id,
             pipeline_id=pipeline_id,
             execution_date=execution_date,
+            dead_letter_path=dead_letter_database(data_root),
+            unresolved_export_path=unresolved_names_export(data_root),
             accept_threshold=accept_threshold,
             review_threshold=review_threshold,
         )
@@ -93,6 +97,10 @@ def _payload(stats: ArticleGoldStats) -> dict[str, object]:
         "unmatched_count": stats.unmatched_count,
         "valid_arr_count": stats.valid_arr_count,
         "invalid_or_missing_arr_count": stats.invalid_or_missing_arr_count,
+        "dead_letter_path": str(stats.dead_letter_path),
+        "dead_letter_checksum": stats.dead_letter_checksum,
+        "dead_letter_count": stats.dead_letter_count,
+        "unresolved_export_path": str(stats.unresolved_export_path),
     }
 
 

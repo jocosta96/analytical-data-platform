@@ -1,8 +1,9 @@
 """Pandas engine that writes the article dimension and its CSV."""
 
+import json
 import logging
-from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pandas as pd
@@ -11,6 +12,11 @@ from analytical_data_platform.contracts.gold import (
     ArticleGoldLoad,
     ArticleGoldRequest,
     ArticleGoldStats,
+)
+from analytical_data_platform.engines.duckdb_dead_letters import (
+    PHASE_GOLD,
+    DeadLetter,
+    replace_dead_letter_slice,
 )
 from analytical_data_platform.engines.duckdb_gold import (
     checksum_frame,
@@ -23,6 +29,7 @@ from analytical_data_platform.engines.gold_schema import (
     DIM_ARTICLE_FIELDS,
     SILVER_ARTICLE_COLUMNS,
     SILVER_COMPANY_COLUMNS,
+    UNRESOLVED_COLUMNS,
 )
 from analytical_data_platform.engines.pandas_gold_companies import parse_aliases
 from analytical_data_platform.rules.arr import is_valid_arr
@@ -80,6 +87,20 @@ class PandasArticleGold(ArticleGoldLoad):
             dimension.sort_values("article_id", kind="mergesort"),
             request.export_path,
         )
+        letters = _unresolved_letters(
+            dimension.drop_duplicates(subset=["article_id"], keep="last"),
+            batch_id=request.batch_id,
+            pipeline_id=request.pipeline_id,
+            execution_date=request.execution_date,
+            recorded_at=loaded_at,
+        )
+        dead_count, dead_checksum = replace_dead_letter_slice(
+            request.dead_letter_path,
+            phase=PHASE_GOLD,
+            dataset=DIM_ARTICLE,
+            records=letters,
+        )
+        write_csv(_unresolved_csv(letters), request.unresolved_export_path)
         valid = [
             is_valid_arr(status, amount)
             for status, amount in zip(
@@ -104,6 +125,10 @@ class PandasArticleGold(ArticleGoldLoad):
             unmatched_count=_status_count(dimension, UNMATCHED),
             valid_arr_count=valid_count,
             invalid_or_missing_arr_count=len(dimension) - valid_count,
+            dead_letter_path=request.dead_letter_path,
+            dead_letter_checksum=dead_checksum,
+            dead_letter_count=dead_count,
+            unresolved_export_path=request.unresolved_export_path,
         )
         logger.info(
             "gold article dimension loaded",
@@ -228,6 +253,89 @@ def _catalog(
             "stock_ticker": None if _missing(stock_ticker) else stock_ticker,
         }
     return CompanyIndex(tuple(records)), attributes
+
+
+def _unresolved_letters(
+    articles: pd.DataFrame,
+    *,
+    batch_id: str,
+    pipeline_id: str,
+    execution_date: date,
+    recorded_at: datetime,
+) -> list[DeadLetter]:
+    if articles.empty:
+        return []
+    unresolved = articles.loc[
+        articles["company_match_status"].isin([AMBIGUOUS, UNMATCHED])
+    ]
+    letters: list[DeadLetter] = []
+    for (
+        article_id,
+        company_name,
+        status,
+        method,
+        score,
+    ) in zip(
+        unresolved["article_id"].tolist(),
+        unresolved["original_company_name"].tolist(),
+        unresolved["company_match_status"].tolist(),
+        unresolved["company_match_method"].tolist(),
+        unresolved["company_match_score"].tolist(),
+        strict=True,
+    ):
+        payload = {
+            "article_id": str(article_id),
+            "method": _text(method),
+            "original_company_name": _text(company_name),
+            "score": _score(score),
+        }
+        letters.append(
+            DeadLetter(
+                reason_code=str(status),
+                entity_id=str(article_id),
+                batch_id=batch_id,
+                pipeline_id=pipeline_id,
+                execution_date=execution_date,
+                recorded_at=recorded_at,
+                payload=_payload(payload),
+            )
+        )
+    return letters
+
+
+def _unresolved_csv(records: Sequence[DeadLetter]) -> pd.DataFrame:
+    rows: list[dict[str, object]] = []
+    for record in records:
+        body = json.loads(record.payload)
+        rows.append(
+            {
+                "article_id": body["article_id"],
+                "original_company_name": body["original_company_name"],
+                "method": body["method"],
+                "score": body["score"],
+                "reason_code": record.reason_code,
+            }
+        )
+    frame = pd.DataFrame(rows, columns=list(UNRESOLVED_COLUMNS))
+    if frame.empty:
+        return frame
+    return frame.sort_values("article_id", kind="mergesort")
+
+
+def _payload(body: Mapping[str, object]) -> str:
+    return json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _text(value: object) -> str | None:
+    if _missing(value):
+        return None
+    return str(value)
+
+
+def _score(value: object) -> float | None:
+    if _missing(value):
+        return None
+    return float(value)  # type: ignore[arg-type]
 
 
 def _status_count(frame: pd.DataFrame, status: str) -> int:
