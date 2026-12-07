@@ -9,6 +9,7 @@ from analytical_data_platform.lineage.lineage_config import (
     GOLD_ARTICLE_EMBEDDINGS,
     GOLD_DIM_ARTICLE,
     GOLD_DIM_COMPANY,
+    GOLD_DIM_DATE,
     GOLD_FACT_ARR_OBSERVATION,
     GOLD_LATEST_ARR,
     GOLD_QUARTERLY_ARR,
@@ -39,6 +40,7 @@ def test_pipeline_dag_groups_tasks_and_serializes_duckdb_writers() -> None:
     silver_companies = dag.get_task("silver.transform_companies")
     silver_articles = dag.get_task("silver.transform_articles")
     dim_company = dag.get_task("gold.load_dim_company")
+    dim_date = dag.get_task("gold.load_dim_date")
     dim_article = dag.get_task("gold.load_dim_article")
     arr = dag.get_task("gold.load_arr_observations")
     embeddings = dag.get_task("gold.generate_article_embeddings")
@@ -52,7 +54,8 @@ def test_pipeline_dag_groups_tasks_and_serializes_duckdb_writers() -> None:
     assert silver_articles in rates.downstream_list
     assert silver_articles in silver_companies.downstream_list
     assert dim_company in silver_articles.downstream_list
-    assert dim_article in dim_company.downstream_list
+    assert dim_date in dim_company.downstream_list
+    assert dim_article in dim_date.downstream_list
     assert arr in dim_article.downstream_list
     assert embeddings in arr.downstream_list
     assert ai_export in embeddings.downstream_list
@@ -71,6 +74,9 @@ def test_pipeline_dag_groups_tasks_and_serializes_duckdb_writers() -> None:
     assert SILVER_ARTICLES in silver_articles.outlets
     assert SILVER_COMPANIES in dim_company.inlets
     assert GOLD_DIM_COMPANY in dim_company.outlets
+    assert SILVER_ARTICLES in dim_date.inlets
+    assert GOLD_DIM_DATE in dim_date.outlets
+    assert GOLD_DIM_DATE in arr.inlets
     assert SILVER_ARTICLES in dim_article.inlets
     assert GOLD_DIM_COMPANY in dim_article.inlets
     assert GOLD_DIM_ARTICLE in dim_article.outlets

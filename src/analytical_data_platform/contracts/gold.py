@@ -161,12 +161,47 @@ class AiArticleExportStats:
     excluded_by_arr_count: int
 
 
+@dataclass(frozen=True)
+class DateGoldRequest:
+    """Silver articles and the date-dimension outputs."""
+
+    silver_database_path: Path
+    warehouse_path: Path
+    export_path: Path
+    batch_id: str
+    pipeline_id: str
+    execution_date: date
+
+
+@dataclass(frozen=True)
+class DateGoldStats:
+    """Outcome of the date dimension load."""
+
+    batch_id: str
+    pipeline_id: str
+    execution_date: date
+    warehouse_path: Path
+    export_path: Path
+    table_checksum: str
+    silver_checksum: str
+    loaded_at: datetime
+    date_count: int
+
+
 class CompanyGoldLoad(ABC):
     """Read silver companies and write the company dimension."""
 
     @abstractmethod
     def load(self, request: CompanyGoldRequest) -> CompanyGoldStats:
         """Write the company dimension and its CSV."""
+
+
+class DateGoldLoad(ABC):
+    """Read silver publication dates and write the date dimension."""
+
+    @abstractmethod
+    def load(self, request: DateGoldRequest) -> DateGoldStats:
+        """Write the date dimension and its CSV."""
 
 
 class ArticleGoldLoad(ABC):

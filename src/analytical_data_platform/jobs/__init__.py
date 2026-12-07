@@ -11,6 +11,7 @@ from analytical_data_platform.jobs.gold_arr_observations import (
 )
 from analytical_data_platform.jobs.gold_articles import run_gold_articles
 from analytical_data_platform.jobs.gold_companies import run_gold_companies
+from analytical_data_platform.jobs.gold_dates import run_gold_dates
 from analytical_data_platform.jobs.gold_embeddings import run_gold_embeddings
 from analytical_data_platform.jobs.partitions import (
     bronze_run_paths,
@@ -42,6 +43,7 @@ __all__ = [
     "run_gold_arr_observations",
     "run_gold_articles",
     "run_gold_companies",
+    "run_gold_dates",
     "run_gold_embeddings",
     "run_silver_articles",
     "run_silver_companies",

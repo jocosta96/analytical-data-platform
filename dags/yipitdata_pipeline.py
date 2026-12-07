@@ -19,6 +19,7 @@ from analytical_data_platform.lineage.lineage_config import (
     GOLD_ARTICLE_EMBEDDINGS,
     GOLD_DIM_ARTICLE,
     GOLD_DIM_COMPANY,
+    GOLD_DIM_DATE,
     GOLD_FACT_ARR_OBSERVATION,
     GOLD_LATEST_ARR,
     GOLD_QUARTERLY_ARR,
@@ -143,6 +144,17 @@ def yipitdata_pipeline() -> None:
                 data_root=bronze_data_root(),
             )
 
+        @task(inlets=[SILVER_ARTICLES], outlets=[GOLD_DIM_DATE])
+        def load_dim_date(ds: str, run_id: str) -> dict[str, object]:
+            from analytical_data_platform.jobs.gold_dates import run_gold_dates
+            from analytical_data_platform.jobs.partitions import logical_date_from_ds
+
+            return run_gold_dates(
+                logical_date=logical_date_from_ds(ds),
+                pipeline_id=run_id,
+                data_root=bronze_data_root(),
+            )
+
         @task(
             inlets=[SILVER_ARTICLES, GOLD_DIM_COMPANY],
             outlets=[GOLD_DIM_ARTICLE],
@@ -158,7 +170,7 @@ def yipitdata_pipeline() -> None:
             )
 
         @task(
-            inlets=[GOLD_DIM_ARTICLE],
+            inlets=[GOLD_DIM_ARTICLE, GOLD_DIM_DATE],
             outlets=[GOLD_FACT_ARR_OBSERVATION, GOLD_LATEST_ARR, GOLD_QUARTERLY_ARR],
         )
         def load_arr_observations(ds: str, run_id: str) -> dict[str, object]:
@@ -206,6 +218,7 @@ def yipitdata_pipeline() -> None:
             )
 
         dim_company = load_dim_company()  # pylint: disable=no-value-for-parameter
+        dim_date = load_dim_date()  # pylint: disable=no-value-for-parameter
         dim_article = load_dim_article()  # pylint: disable=no-value-for-parameter
         arr = load_arr_observations()  # pylint: disable=no-value-for-parameter
         embeddings = generate_article_embeddings()  # pylint: disable=no-value-for-parameter
@@ -214,7 +227,7 @@ def yipitdata_pipeline() -> None:
     companies >> silver_companies
     [articles, rates, silver_companies] >> silver_articles
     silver_articles >> dim_company
-    dim_company >> dim_article >> arr >> embeddings >> ai_export
+    dim_company >> dim_date >> dim_article >> arr >> embeddings >> ai_export
 
 
 yipitdata_pipeline()

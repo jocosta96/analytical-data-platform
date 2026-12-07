@@ -10,6 +10,7 @@ from analytical_data_platform.contracts.gold import (
     ArrGoldRequest,
     ArticleGoldRequest,
     CompanyGoldRequest,
+    DateGoldRequest,
     EmbeddingGoldRequest,
 )
 from analytical_data_platform.engines.gold_schema import AI_EXPORT_COLUMNS
@@ -17,6 +18,7 @@ from analytical_data_platform.engines.pandas_gold_ai_export import PandasAiArtic
 from analytical_data_platform.engines.pandas_gold_arr import PandasArrGold
 from analytical_data_platform.engines.pandas_gold_articles import PandasArticleGold
 from analytical_data_platform.engines.pandas_gold_companies import PandasCompanyGold
+from analytical_data_platform.engines.pandas_gold_dates import PandasDateGold
 from analytical_data_platform.engines.pandas_gold_embeddings import PandasEmbeddingGold
 from analytical_data_platform.rules.companies import company_id_for
 from analytical_data_platform.rules.embeddings import EMBEDDING_DIMENSION
@@ -56,12 +58,14 @@ def test_gold_models_arr_and_exports_without_returning_rows(tmp_path: Path) -> N
     warehouse = tmp_path / "warehouse.duckdb"
     exports = tmp_path / "exports"
     companies = PandasCompanyGold(clock=lambda: FIXED_TIME)
+    dates = PandasDateGold(clock=lambda: FIXED_TIME)
     articles = PandasArticleGold(clock=lambda: FIXED_TIME)
     arr = PandasArrGold(clock=lambda: FIXED_TIME)
     embeddings = PandasEmbeddingGold(clock=lambda: FIXED_TIME, embedder=FixedEmbedder())
     ai_export = PandasAiArticleExport(clock=lambda: FIXED_TIME)
 
     company_stats = companies.load(_company_request(silver, warehouse, exports))
+    date_stats = dates.load(_date_request(silver, warehouse, exports))
     article_stats = articles.load(_article_request(silver, warehouse, exports))
     arr_stats = arr.load(_arr_request(warehouse, exports))
     embedding_stats = embeddings.load(_embedding_request(silver, warehouse, exports))
@@ -69,6 +73,7 @@ def test_gold_models_arr_and_exports_without_returning_rows(tmp_path: Path) -> N
 
     for stats in (
         company_stats,
+        date_stats,
         article_stats,
         arr_stats,
         embedding_stats,
@@ -77,6 +82,7 @@ def test_gold_models_arr_and_exports_without_returning_rows(tmp_path: Path) -> N
         assert not hasattr(stats, "records")
 
     assert company_stats.company_count == 4
+    assert date_stats.date_count == 9
     assert article_stats.article_count == 10
     assert article_stats.matched_count == 8
     assert article_stats.ambiguous_count == 1
@@ -94,10 +100,12 @@ def test_gold_models_arr_and_exports_without_returning_rows(tmp_path: Path) -> N
     _assert_ai_csv(exports / "ai_articles_enriched.csv")
 
     companies.load(_company_request(silver, warehouse, exports))
+    dates.load(_date_request(silver, warehouse, exports))
     articles.load(_article_request(silver, warehouse, exports))
     arr.load(_arr_request(warehouse, exports))
     reused = embeddings.load(_embedding_request(silver, warehouse, exports))
     assert _count(warehouse, "dim_company") == 4
+    assert _count(warehouse, "dim_date") == 9
     assert _count(warehouse, "dim_article") == 10
     assert _count(warehouse, "fact_arr_observation") == 9
     assert _count(warehouse, "article_embeddings") == 10
@@ -151,6 +159,17 @@ def _assert_tables(warehouse: Path) -> None:
     articles = _frame(
         warehouse, "SELECT article_id, revenue_parse_status, arr_usd FROM dim_article"
     )
+    assert (
+        "publication_year"
+        not in _frame(warehouse, "SELECT * FROM dim_article LIMIT 0").columns
+    )
+    march = _frame(
+        warehouse,
+        "SELECT year, quarter, month FROM dim_date WHERE date_day = DATE '2023-03-15'",
+    )
+    assert int(march.iloc[0]["year"]) == 2023
+    assert int(march.iloc[0]["quarter"]) == 1
+    assert int(march.iloc[0]["month"]) == 3
     assert set(articles["article_id"]) >= {"A7"}
     missing = articles.loc[articles["article_id"] == "A7"].iloc[0]
     assert missing["revenue_parse_status"] == "MISSING"
@@ -176,8 +195,8 @@ def _assert_tables(warehouse: Path) -> None:
         SELECT arr_usd
         FROM quarterly_company_arr
         WHERE company_id = ?
-          AND publication_year = 2023
-          AND publication_quarter = 1
+          AND year = 2023
+          AND quarter = 1
         """,
         [openai],
     )
@@ -203,6 +222,17 @@ def _company_request(
         silver_database_path=silver,
         warehouse_path=warehouse,
         export_path=exports / "dim_company.csv",
+        batch_id="gold-batch",
+        pipeline_id="gold-pipeline",
+        execution_date=EXECUTION_DATE,
+    )
+
+
+def _date_request(silver: Path, warehouse: Path, exports: Path) -> DateGoldRequest:
+    return DateGoldRequest(
+        silver_database_path=silver,
+        warehouse_path=warehouse,
+        export_path=exports / "dim_date.csv",
         batch_id="gold-batch",
         pipeline_id="gold-pipeline",
         execution_date=EXECUTION_DATE,
@@ -354,6 +384,7 @@ def _frame(
 def _count(database: Path, table: str) -> int:
     statements = {
         "dim_company": "SELECT COUNT(*) AS n FROM dim_company",
+        "dim_date": "SELECT COUNT(*) AS n FROM dim_date",
         "dim_article": "SELECT COUNT(*) AS n FROM dim_article",
         "fact_arr_observation": "SELECT COUNT(*) AS n FROM fact_arr_observation",
         "article_embeddings": "SELECT COUNT(*) AS n FROM article_embeddings",

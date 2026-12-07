@@ -52,6 +52,11 @@ GOLD_DIM_COMPANY = Asset(
     uri=f"{_LOGICAL_DATA_ROOT}/30_gold/dim_company",
 )
 
+GOLD_DIM_DATE = Asset(
+    name="gold.dim_date",
+    uri=f"{_LOGICAL_DATA_ROOT}/30_gold/dim_date",
+)
+
 GOLD_DIM_ARTICLE = Asset(
     name="gold.dim_article",
     uri=f"{_LOGICAL_DATA_ROOT}/30_gold/dim_article",

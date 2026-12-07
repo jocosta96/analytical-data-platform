@@ -5,6 +5,7 @@ from analytical_data_platform.engines.pandas_gold_ai_export import PandasAiArtic
 from analytical_data_platform.engines.pandas_gold_arr import PandasArrGold
 from analytical_data_platform.engines.pandas_gold_articles import PandasArticleGold
 from analytical_data_platform.engines.pandas_gold_companies import PandasCompanyGold
+from analytical_data_platform.engines.pandas_gold_dates import PandasDateGold
 from analytical_data_platform.engines.pandas_gold_embeddings import PandasEmbeddingGold
 from analytical_data_platform.engines.pandas_silver import (
     PandasArticleSilver,
@@ -19,5 +20,6 @@ __all__ = [
     "PandasBronzeIngest",
     "PandasCompanyGold",
     "PandasCompanySilver",
+    "PandasDateGold",
     "PandasEmbeddingGold",
 ]

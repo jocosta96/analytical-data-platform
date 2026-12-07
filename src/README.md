@@ -65,10 +65,11 @@ Each gold job writes one dataset into `data/30_gold/warehouse.duckdb` and a CSV 
 
 `dim_company` is one row per silver company. `dim_article` is one row per silver article, including invalid ARR, with the company match, age, and size. `fact_arr_observation` keeps one row per valid ARR. `latest_company_arr` and `quarterly_company_arr` pick the latest observation date, not the maximum or the sum. `article_embeddings` stores one `FLOAT[384]` vector per article and model version and skips regeneration when the title, summary, and model version are unchanged. `ai_articles_enriched.csv` is a separate export: category or industry is `AI_ML`, the publication date is in 2022–2024, and ARR is valid and greater than 50 million USD.
 
-Inside `yipitdata_pipeline`, bronze tasks can run together. Silver companies finish before silver articles, because both write `silver.duckdb`. Gold then runs in order: company dimension, article dimension, ARR observations, embeddings, and the AI export. Those tasks write or read `warehouse.duckdb` one at a time.
+Inside `yipitdata_pipeline`, bronze tasks can run together. Silver companies finish before silver articles, because both write `silver.duckdb`. Gold then runs in order: company dimension, date dimension, article dimension, ARR observations, embeddings, and the AI export. Year, quarter, and month live on `dim_date`. The quarterly ARR view joins that dimension. Those tasks write or read `warehouse.duckdb` one at a time.
 
 ```bash
 uv run python -m analytical_data_platform.jobs.gold_companies --date 2026-12-05
+uv run python -m analytical_data_platform.jobs.gold_dates --date 2026-12-05
 uv run python -m analytical_data_platform.jobs.gold_articles --date 2026-12-05
 uv run python -m analytical_data_platform.jobs.gold_arr_observations --date 2026-12-05
 uv run python -m analytical_data_platform.jobs.gold_embeddings --date 2026-12-05

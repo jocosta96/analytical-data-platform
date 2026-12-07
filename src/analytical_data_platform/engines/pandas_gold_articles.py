@@ -139,10 +139,7 @@ def _dimension(
         for name in articles["company_name"].tolist()
     ]
     published = [coerce_date(value) for value in articles["published_date"].tolist()]
-    parts = [publication_parts(value) for value in published]
-    years = [item[0] for item in parts]
-    quarters = [item[1] for item in parts]
-    months = [item[2] for item in parts]
+    years = [publication_parts(value)[0] for value in published]
     ages: list[int | None] = []
     sizes: list[str | None] = []
     company_ids: list[str | None] = []
@@ -164,9 +161,6 @@ def _dimension(
             "summary": articles["summary"].astype("string"),
             "url": articles["url"].astype("string"),
             "published_date": published,
-            "publication_year": pd.Series(years, dtype="Int64"),
-            "publication_quarter": pd.Series(quarters, dtype="Int64"),
-            "publication_month": pd.Series(months, dtype="Int64"),
             "category": articles["category"].astype("string"),
             "original_category": articles["original_category"].astype("string"),
             "original_company_name": articles["company_name"].astype("string"),

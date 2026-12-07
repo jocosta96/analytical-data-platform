@@ -320,6 +320,17 @@ One record per canonical company.
 
 `company_id` must be deterministic and derived from a stable canonical company identifier.
 
+**dim_date**
+
+One record per publication date. Year, quarter, and month used for aggregation come from this table. `dim_article` and `fact_arr_observation` keep the date itself and join here.
+
+| Column | Type |
+|---|---|
+| date_day | DATE |
+| year | INTEGER |
+| quarter | INTEGER |
+| month | INTEGER |
+
 **dim_article**
 
 One record per source article.
@@ -332,9 +343,6 @@ One record per source article.
 | summary | VARCHAR |
 | url | VARCHAR |
 | published_date | DATE |
-| publication_year | INTEGER |
-| publication_quarter | INTEGER |
-| publication_month | INTEGER |
 | category | VARCHAR |
 | original_category | VARCHAR |
 | original_revenue | VARCHAR |
@@ -360,8 +368,6 @@ One record per valid article ARR observation.
 | company_id | VARCHAR |
 | article_id | VARCHAR |
 | observation_date | DATE |
-| publication_year | INTEGER |
-| publication_quarter | INTEGER |
 | arr_usd | BIGINT |
 | original_revenue | VARCHAR |
 | original_currency | VARCHAR |
@@ -432,21 +438,23 @@ Select the most recent observation for each company and calendar quarter.
 
 ```sql
 SELECT
-    company_id,
-    publication_year,
-    publication_quarter,
-    arr_usd,
-    observation_date,
-    article_id
-FROM fact_arr_observation
+    fact.company_id,
+    dim_date.year,
+    dim_date.quarter,
+    fact.arr_usd,
+    fact.observation_date,
+    fact.article_id
+FROM fact_arr_observation AS fact
+INNER JOIN dim_date
+    ON fact.observation_date = dim_date.date_day
 QUALIFY ROW_NUMBER() OVER (
     PARTITION BY
-        company_id,
-        publication_year,
-        publication_quarter
+        fact.company_id,
+        dim_date.year,
+        dim_date.quarter
     ORDER BY
-        observation_date DESC,
-        article_id DESC
+        fact.observation_date DESC,
+        fact.article_id DESC
 ) = 1;
 ```
 

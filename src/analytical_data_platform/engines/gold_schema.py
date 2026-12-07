@@ -3,6 +3,7 @@
 import pyarrow as pa
 
 DIM_COMPANY = "dim_company"
+DIM_DATE = "dim_date"
 DIM_ARTICLE = "dim_article"
 FACT_ARR = "fact_arr_observation"
 ARTICLE_EMBEDDINGS = "article_embeddings"
@@ -19,6 +20,12 @@ DIM_COMPANY_FIELDS = (
     ("is_public", pa.bool_()),
     ("stock_ticker", pa.string()),
 )
+DIM_DATE_FIELDS = (
+    ("date_day", pa.date32()),
+    ("year", pa.int64()),
+    ("quarter", pa.int64()),
+    ("month", pa.int64()),
+)
 DIM_ARTICLE_FIELDS = (
     ("article_id", pa.string()),
     ("company_id", pa.string()),
@@ -26,9 +33,6 @@ DIM_ARTICLE_FIELDS = (
     ("summary", pa.string()),
     ("url", pa.string()),
     ("published_date", pa.date32()),
-    ("publication_year", pa.int64()),
-    ("publication_quarter", pa.int64()),
-    ("publication_month", pa.int64()),
     ("category", pa.string()),
     ("original_category", pa.string()),
     ("original_company_name", pa.string()),
@@ -53,9 +57,6 @@ FACT_ARR_FIELDS = (
     ("company_id", pa.string()),
     ("article_id", pa.string()),
     ("observation_date", pa.date32()),
-    ("publication_year", pa.int64()),
-    ("publication_quarter", pa.int64()),
-    ("publication_month", pa.int64()),
     ("arr_usd", pa.int64()),
     ("original_revenue", pa.string()),
     ("original_currency", pa.string()),
@@ -65,6 +66,7 @@ FACT_ARR_FIELDS = (
 )
 
 DIM_COMPANY_COLUMNS = tuple(name for name, _dtype in DIM_COMPANY_FIELDS)
+DIM_DATE_COLUMNS = tuple(name for name, _dtype in DIM_DATE_FIELDS)
 DIM_ARTICLE_COLUMNS = tuple(name for name, _dtype in DIM_ARTICLE_FIELDS)
 FACT_ARR_COLUMNS = tuple(name for name, _dtype in FACT_ARR_FIELDS)
 
@@ -135,17 +137,19 @@ QUALIFY ROW_NUMBER() OVER (
 
 QUARTERLY_ARR_SQL = """
 SELECT
-    company_id,
-    publication_year,
-    publication_quarter,
-    arr_usd,
-    observation_date,
-    article_id
-FROM fact_arr_observation
-WHERE company_id IS NOT NULL
-  AND observation_date IS NOT NULL
+    fact.company_id,
+    dim_date.year,
+    dim_date.quarter,
+    fact.arr_usd,
+    fact.observation_date,
+    fact.article_id
+FROM fact_arr_observation AS fact
+INNER JOIN dim_date
+    ON fact.observation_date = dim_date.date_day
+WHERE fact.company_id IS NOT NULL
+  AND fact.observation_date IS NOT NULL
 QUALIFY ROW_NUMBER() OVER (
-    PARTITION BY company_id, publication_year, publication_quarter
-    ORDER BY observation_date DESC, article_id DESC
+    PARTITION BY fact.company_id, dim_date.year, dim_date.quarter
+    ORDER BY fact.observation_date DESC, fact.article_id DESC
 ) = 1
 """

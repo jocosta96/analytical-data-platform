@@ -63,7 +63,7 @@ class PandasArrGold(ArrGoldLoad):
         )
         write_csv(
             quarterly.sort_values(
-                ["company_id", "publication_year", "publication_quarter"],
+                ["company_id", "year", "quarter"],
                 kind="mergesort",
             ),
             request.quarterly_export_path,
@@ -130,9 +130,6 @@ def _observations(
             "observation_date": [
                 _date(value) for value in valid["published_date"].tolist()
             ],
-            "publication_year": valid["publication_year"].astype("Int64"),
-            "publication_quarter": valid["publication_quarter"].astype("Int64"),
-            "publication_month": valid["publication_month"].astype("Int64"),
             "arr_usd": pd.to_numeric(valid["arr_usd"], errors="coerce").astype("Int64"),
             "original_revenue": valid["original_revenue"].astype("string"),
             "original_currency": valid["revenue_currency"].astype("string"),

@@ -18,13 +18,14 @@ from analytical_data_platform.engines.gold_schema import (
     ARTICLE_EMBEDDINGS,
     DIM_ARTICLE,
     DIM_COMPANY,
+    DIM_DATE,
     FACT_ARR,
     LATEST_ARR_SQL,
     QUARTERLY_ARR_SQL,
 )
 from analytical_data_platform.errors import GoldInputError
 
-_TABLES = frozenset({DIM_COMPANY, DIM_ARTICLE, FACT_ARR, ARTICLE_EMBEDDINGS})
+_TABLES = frozenset({DIM_COMPANY, DIM_DATE, DIM_ARTICLE, FACT_ARR, ARTICLE_EMBEDDINGS})
 _IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _EMBEDDING_COLUMNS = (
     "article_id",
@@ -39,6 +40,7 @@ _READ_SQL = {
     "companies": "SELECT * FROM companies",
     "articles": "SELECT * FROM articles",
     DIM_COMPANY: "SELECT * FROM dim_company",
+    DIM_DATE: "SELECT * FROM dim_date",
     DIM_ARTICLE: "SELECT * FROM dim_article",
     FACT_ARR: "SELECT * FROM fact_arr_observation",
     ARTICLE_EMBEDDINGS: "SELECT * FROM article_embeddings",
@@ -302,6 +304,7 @@ def _column_names(connection: duckdb.DuckDBPyConnection, table: str) -> list[str
 def _drop_table(table: str) -> str:
     statements = {
         DIM_COMPANY: "DROP TABLE dim_company",
+        DIM_DATE: "DROP TABLE dim_date",
         DIM_ARTICLE: "DROP TABLE dim_article",
         FACT_ARR: "DROP TABLE fact_arr_observation",
     }
@@ -311,6 +314,7 @@ def _drop_table(table: str) -> str:
 def _delete_table(table: str) -> str:
     statements = {
         DIM_COMPANY: "DELETE FROM dim_company",
+        DIM_DATE: "DELETE FROM dim_date",
         DIM_ARTICLE: "DELETE FROM dim_article",
         FACT_ARR: "DELETE FROM fact_arr_observation",
     }
@@ -320,6 +324,7 @@ def _delete_table(table: str) -> str:
 def _insert_incoming(table: str) -> str:
     statements = {
         DIM_COMPANY: "INSERT INTO dim_company SELECT * FROM incoming",
+        DIM_DATE: "INSERT INTO dim_date SELECT * FROM incoming",
         DIM_ARTICLE: "INSERT INTO dim_article SELECT * FROM incoming",
         FACT_ARR: "INSERT INTO fact_arr_observation SELECT * FROM incoming",
     }
