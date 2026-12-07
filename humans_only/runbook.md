@@ -1,6 +1,6 @@
 # Interview runbook
 
-Jump here when someone asks you to debug, explain, or add a behavior. Walkthrough order is in [presentation.md](./presentation.md). The medallion picture is in [solution-diagram.md](./solution-diagram.md). Install, the full command list, and example queries stay in [README.md](../README.md).
+Jump here when someone asks you to debug, explain, or add a behavior. Walkthrough order is in [presentation.md](./presentation.md). The medallion picture is in [solution-diagram.md](../context/solution-diagram.md). Install, the full command list, and example queries stay in [README.md](../README.md).
 
 `yipitdata_pipeline` is the only pipeline DAG. Each task calls one dataset job. A job returns paths, counts, and checksums. Pandas stays inside `engines/`. The DAG does not contain business rules.
 
@@ -262,4 +262,4 @@ Airflow: `docker compose up --build`, unpause `yipitdata_pipeline`, and trigger 
 ## 5. Sibling interview files
 
 - [presentation.md](./presentation.md) — walkthrough in development order.
-- [solution-diagram.md](./solution-diagram.md) — medallion diagram.
+- [solution-diagram.md](../context/solution-diagram.md) — medallion diagram.

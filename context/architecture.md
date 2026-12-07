@@ -4,7 +4,7 @@
 **Status:** Current  
 **Role:** Data architecture document for the pipeline.
 
-This document explains the model, how an analytical row traces back to a source article, and how a later batch stays consistent with batches already loaded. Business rules and acceptance criteria are in `context/functional_requirements.md`. Typed columns are in `context/techinical_requirements.md`. How to run the pipeline is in `README.md`.
+This document explains the model, how an analytical row traces back to a source article, and how a later batch stays consistent with batches already loaded. The decoupling diagram, the medallion write order, and the warehouse ER diagram are in `context/solution-diagram.md`. Business rules and acceptance criteria are in `context/functional_requirements.md`. Typed columns are in `context/techinical_requirements.md`. How to run the pipeline is in `README.md`.
 
 ---
 

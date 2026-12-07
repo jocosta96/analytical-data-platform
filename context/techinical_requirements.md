@@ -5,7 +5,7 @@
 **Status:** Current  
 **Purpose:** Technology choices, job interfaces, storage layout, and typed schemas.
 
-Business rules and acceptance criteria are in `context/functional_requirements.md`. The model grain, lineage story, and behavior across batches are in `context/architecture.md`. Commands are in `README.md`. Job return values are in `src/README.md`.
+Business rules and acceptance criteria are in `context/functional_requirements.md`. The model grain, lineage story, and behavior across batches are in `context/architecture.md`. The picture of how the architecture answers those requirements is in `context/solution-diagram.md`. Commands are in `README.md`. Job return values are in `src/README.md`.
 
 Column lists below match `src/analytical_data_platform/engines/silver_schema.py` and `src/analytical_data_platform/engines/gold_schema.py`. Change the code and this guide together.
 
