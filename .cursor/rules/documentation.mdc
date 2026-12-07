@@ -15,9 +15,15 @@ alwaysApply: false
 - Include execution and testing instructions.
 - Update documentation when changing interfaces or business rules.
 
-Maintain consistency between:
-- Functional requirements.
-- Technical requirements.
-- Architecture documentation.
-- README.
-- Actual implementation.
+Keep the documents consistent with each other and with the implementation. Each document owns one subject. Link to the owner instead of copying the same schema, acceptance list, or runbook into a second file.
+
+| Document | Owns |
+|---|---|
+| `README.md` | Installation, how to run, CSV regeneration, example queries |
+| `src/README.md` | What each job reads, writes, and returns |
+| `context/functional_requirements.md` | Business rules and acceptance criteria |
+| `context/techinical_requirements.md` | Technology, interfaces, and typed schemas. Keep this filename. |
+| `context/architecture.md` | Model grain, lineage, and how the pipeline stays reliable past one local batch |
+| `humans_only/presentation.md` | Interview walkthrough in development order. It is not a second architecture |
+
+When a behavior changes, update the functional requirement and the document that owns the affected interface. Column lists live in the technical guide and in `engines/gold_schema.py` and `engines/silver_schema.py`.

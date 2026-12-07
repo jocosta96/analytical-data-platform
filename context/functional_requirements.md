@@ -1,9 +1,11 @@
 # Functional Requirements Guide
 ## YipitData Data Engineering Pipeline
 
-**Version:** 1.0  
-**Status:** Proposed  
-**Purpose:** Define the functional behavior, business rules, expected outputs, and acceptance criteria of the data pipeline.
+**Version:** 1.1  
+**Status:** Current  
+**Purpose:** Business behavior, business rules, expected outputs, and acceptance criteria.
+
+This guide owns functional behavior. Typed columns, file layout, and technology choices are in `context/techinical_requirements.md`. The model grain, lineage, and reliability past one local batch are in `context/architecture.md`. How to run the pipeline is in `README.md`.
 
 ---
 
@@ -166,7 +168,7 @@ Requirements:
 
 ### FR-005 — Company Identification and Resolution
 
-The star schema joins bronze articles to bronze companies. Silver does not perform that join. Silver articles keep the company name from the article file.
+Gold matches each silver article company name to a silver company. Silver does not perform that match. Silver articles keep the company name from the article file. Silver companies store the canonical name, aliases, and `company_size_category`.
 
 The system must associate articles with canonical companies from the metadata source.
 
@@ -199,7 +201,7 @@ Unresolved names are written to `data/dlq/dead_letters.duckdb`, table `dead_lett
 
 ### FR-006 — Company Enrichment
 
-The star schema applies this enrichment when it joins bronze articles to bronze companies. Silver articles do not receive company attributes.
+Gold applies this enrichment when it matches silver articles to silver companies. Silver articles do not receive company attributes.
 
 For successfully matched companies, enrich article records with:
 

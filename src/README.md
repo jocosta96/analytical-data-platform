@@ -1,6 +1,6 @@
 # analytical-data-platform
 
-Internal library for the analytical platform.
+What each job reads, writes, and returns. Install, run, and example queries are in the repository [`README.md`](../README.md). Business rules are in [`context/functional_requirements.md`](../context/functional_requirements.md). Column types are in [`context/techinical_requirements.md`](../context/techinical_requirements.md). The warehouse narrative is in [`context/architecture.md`](../context/architecture.md).
 
 ## Bronze ingest
 
@@ -36,7 +36,7 @@ uv run python -m analytical_data_platform.jobs.bronze_companies --date 2026-12-0
 
 ## Silver transform
 
-`PandasArticleSilver` upserts the `articles` table in `data/20_silver/silver.duckdb`. It reads bronze articles only and keeps the original company name. `PandasCompanySilver` upserts `companies` in that same database. The star schema joins those bronze datasets later. Each job writes only its own table. Each returns stats with the database path, a content checksum, counts, and data-quality counts. The stats do not contain rows.
+`PandasArticleSilver` upserts the `articles` table in `data/20_silver/silver.duckdb`. It reads bronze articles only and keeps the original company name. `PandasCompanySilver` upserts `companies` in that same database. Gold later matches those two silver tables. Each job writes only its own table. Each returns stats with the database path, a content checksum, counts, and data-quality counts. The stats do not contain rows.
 
 The business key is `article_id` for articles and `company_id` for companies. Running the same day again replaces those keys. A later day adds new keys and updates keys that appear again. `SELECT * FROM articles` returns every stored day.
 
@@ -57,11 +57,11 @@ Leave off `--show-frames` for a regular load. The command prints paths and count
 
 Blocks call ordinary functions for revenue, publication dates, categories, company matching, company age, and company size. Pandas stays inside the engine.
 
-Slash dates are read day first, so `04/05/2024` is 4 May 2024. Silver articles do not store year, quarter, or month. Missing, undisclosed, and invalid revenue stay null. `is_ai_related` on a silver article follows the article category. The matched company industry is applied by the star schema.
+Slash dates are read day first, so `04/05/2024` is 4 May 2024. Silver articles do not store year, quarter, or month. Missing, undisclosed, and invalid revenue stay null. `is_ai_related` on a silver article follows the article category. Gold applies the matched company industry when it builds `dim_article`.
 
 ## Gold warehouse
 
-Each gold job writes one dataset into `data/30_gold/warehouse.duckdb` and a CSV under `data/30_gold/exports/`. The technical guide shows `data/gold/`; the live tree uses numbered folders, so gold continues `10_bronze` and `20_silver`. Callers receive paths, counts, and checksums.
+Each gold job writes one dataset into `data/30_gold/warehouse.duckdb` and a CSV under `data/30_gold/exports/`. Callers receive paths, counts, and checksums. Column lists are in the technical guide.
 
 `dim_company` is one row per silver company. `dim_article` is one row per silver article, including invalid ARR, with the company match, age, and size. `fact_arr_observation` keeps one row per valid ARR. The default load merges on `observation_id`: unchanged ARR fields leave `created_at`, changed fields update the measurements, a new id is inserted, and an id missing from the current snapshot is kept. `--full-refresh` on the ARR command deletes the fact table and inserts the current frame. Dimensions stay delete-then-insert. `latest_company_arr` and `quarterly_company_arr` pick the latest observation date, not the maximum or the sum. `article_embeddings` stores one `FLOAT[384]` vector per article and model revision. The revision is `MODEL_REVISION` next to `MODEL_NAME` in `rules/embeddings.py` (`1110a243fdf4706b3f48f1d95db1a4f5529b4d41` for `sentence-transformers/all-MiniLM-L6-v2`), not the sentence-transformers package version. A reused row keeps its stored `generated_at`. `top_similar_articles` stores the top three other articles for each source article, with rank and cosine score. `find_similar_articles` is a read: it embeds a query, applies structured filters, then ranks with DuckDB `array_cosine_similarity`. `ai_articles_enriched.csv` is a separate export: category or industry is `AI_ML`, the publication date is in 2022–2024, and ARR is valid and greater than 50 million USD. Those export filters are not dead letters.
 

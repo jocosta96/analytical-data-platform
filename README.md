@@ -2,7 +2,15 @@
 
 Transform unreliable source data into trustworthy analytical datasets while preserving lineage, handling incremental ingestion, and supporting future use cases.
 
-The pipeline reads one date partition of source files, writes bronze Parquet and a silver DuckDB database, then loads the gold warehouse and the CSV exports. Each job returns paths, counts, and checksums. Library detail lives in `src/README.md`.
+The pipeline reads one date partition of source files, writes bronze Parquet and a silver DuckDB database, then loads the gold warehouse and the CSV exports. Each job returns paths, counts, and checksums.
+
+| Document | What it answers |
+|---|---|
+| This file | Install, run, regenerate the CSVs, example queries |
+| [`context/architecture.md`](context/architecture.md) | Data model, lineage, and reliability past one local batch |
+| [`context/functional_requirements.md`](context/functional_requirements.md) | Business rules and acceptance criteria |
+| [`context/techinical_requirements.md`](context/techinical_requirements.md) | Technology, interfaces, and typed schemas |
+| [`src/README.md`](src/README.md) | What each job reads, writes, and returns |
 
 ## System requirements
 
