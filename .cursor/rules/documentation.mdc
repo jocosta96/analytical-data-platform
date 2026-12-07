@@ -24,6 +24,7 @@ Keep the documents consistent with each other and with the implementation. Each 
 | `context/functional_requirements.md` | Business rules and acceptance criteria |
 | `context/techinical_requirements.md` | Technology, interfaces, and typed schemas. Keep this filename. |
 | `context/architecture.md` | Model grain, lineage, and how the pipeline stays reliable past one local batch |
+| `context/solution-diagram.md` | Decoupling, medallion, and warehouse ER diagrams |
 | `humans_only/presentation.md` | Interview walkthrough in development order. It is not a second architecture |
 
 When a behavior changes, update the functional requirement and the document that owns the affected interface. Column lists live in the technical guide and in `engines/gold_schema.py` and `engines/silver_schema.py`.

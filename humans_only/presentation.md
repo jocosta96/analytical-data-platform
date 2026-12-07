@@ -2,7 +2,7 @@
 
 Read the sections in order. That is the order the repository was built, from `git log --reverse`. Each section is short enough to say, then show the file.
 
-The picture of compute, storage, orchestration, and observability is [./solution-diagram.md](./solution-diagram.md). Debugging and where to change a rule are in [./runbook.md](./runbook.md).
+The picture of orchestration, jobs, compute, rules, and storage is [./solution-diagram.md](../context/solution-diagram.md). Debugging and where to change a rule are in [./runbook.md](./runbook.md).
 
 Column lists, acceptance tables, and CI steps stay in the specs:
 
@@ -134,4 +134,4 @@ The last commit added a small tech-news CSV, company metadata, and conversion ra
 
 **If they ask:** `uv run pytest` is in [../README.md](../README.md). Counts and lineage expectations are FR-019 and FR-020.
 
-When they want the picture, open [./solution-diagram.md](./solution-diagram.md). When a run fails or they ask where a rule lives, open [./runbook.md](./runbook.md).
+When they want the picture, open [./solution-diagram.md](../context/solution-diagram.md). When a run fails or they ask where a rule lives, open [./runbook.md](./runbook.md).

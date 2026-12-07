@@ -8,11 +8,13 @@ The pipeline reads one date partition of source files, writes bronze Parquet and
 |---|---|
 | This file | Install, run, regenerate the CSVs, example queries |
 | [`context/architecture.md`](context/architecture.md) | Data model, lineage, and reliability past one local batch |
+| [`context/solution-diagram.md`](context/solution-diagram.md) | Decoupling, medallion, and warehouse ER diagrams |
 | [`context/functional_requirements.md`](context/functional_requirements.md) | Business rules and acceptance criteria |
 | [`context/techinical_requirements.md`](context/techinical_requirements.md) | Technology, interfaces, and typed schemas |
 | [`src/README.md`](src/README.md) | What each job reads, writes, and returns |
 
 ## System requirements
+*Airflow and Marquez are optional steps, the pipeline is able to run with pyton
 
 - Python 3.11
 - [uv](https://docs.astral.sh/uv/) for the local Python run

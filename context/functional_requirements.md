@@ -5,7 +5,7 @@
 **Status:** Current  
 **Purpose:** Business behavior, business rules, expected outputs, and acceptance criteria.
 
-This guide owns functional behavior. Typed columns, file layout, and technology choices are in `context/techinical_requirements.md`. The model grain, lineage, and reliability past one local batch are in `context/architecture.md`. How to run the pipeline is in `README.md`.
+This guide owns functional behavior. Typed columns, file layout, and technology choices are in `context/techinical_requirements.md`. The model grain, lineage, and reliability past one local batch are in `context/architecture.md`. The picture of how the architecture answers these requirements is in `context/solution-diagram.md`. How to run the pipeline is in `README.md`.
 
 ---
 
